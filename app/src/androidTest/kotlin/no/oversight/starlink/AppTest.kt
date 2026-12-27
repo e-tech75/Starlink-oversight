@@ -1,0 +1,123 @@
+package no.oversight.starlink
+
+import android.os.Environment
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Kjøres mot den falske antennen. .github/scripts/emulator.sh kutter nettet når logglinja «KUTT» kommer. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class AppTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private val dev = UiDevice.getInstance(ins)
+    private val monitor get() = rule.activity.monitor
+
+    private fun shot(name: String) {
+        rule.waitForIdle() // testklokka tegner bare når den blir bedt om det
+        Thread.sleep(1500)
+        rule.waitForIdle()
+        Thread.sleep(300)
+        dev.takeScreenshot(File(rule.activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "$name.png"))
+    }
+
+    private fun open(tab: String) { rule.onAllNodes(hasText(tab) and isSelectable()).onFirst().performClick() }
+    private fun signal(s: String) = android.util.Log.i("OversightTest", s)
+    private fun until(what: String, seconds: Int = 60, f: () -> Boolean) {
+        val end = System.currentTimeMillis() + seconds * 1000
+        while (!f()) {
+            assertTrue("Ventet for lenge på: $what. ${monitor.live.value.copy(map = null, pings = monitor.live.value.pings.takeLast(4))}", System.currentTimeMillis() < end)
+            Thread.sleep(300)
+        }
+    }
+
+    @Test fun a_ekteMaalingOgBrudd() {
+        until("antennen") { monitor.live.value.let { it.dishFresh && it.map != null && it.mode == Mode.OK } }
+        val d = monitor.live.value.dish!!
+        assertEquals("fake_dish", d.hardware)
+        assertEquals(42f, d.downMbps, 0.1f)
+        until("nok målinger") { monitor.live.value.pings.count { it.second != null } >= 8 }
+        shot("ekte-naa")
+        open("Antenne"); shot("ekte-antenne")
+        open("Nå")
+        signal("KUTT")
+        until("bruddet") { monitor.live.value.mode == Mode.DOWN }
+        rule.waitUntilAtLeastOneExists(hasText("Linja er nede"), 10_000)
+        shot("ekte-brudd")
+        Thread.sleep(5000)
+        signal("GJENOPPRETT")
+        until("at linja kommer tilbake") { monitor.live.value.mode == Mode.OK }
+        until("lagret brudd") { monitor.db.outages(0, Long.MAX_VALUE).isNotEmpty() }
+        val o = monitor.db.outages(0, Long.MAX_VALUE).first()
+        assertEquals("OBSTRUCTED", o.cause.name)
+        assertTrue("Varighet ${o.durationMs}", o.durationMs in 5_000..60_000)
+        assertTrue(monitor.live.value.watts == 52f)
+    }
+
+    @Test fun b_demoOgAlleSkjermer() {
+        rule.runOnUiThread { monitor.setDemo(true) }
+        until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
+        for (t in listOf("Nå", "Brudd", "Antenne", "Statistikk", "Test")) { open(t); shot("demo-$t".replace("å", "aa")) }
+        rule.waitUntilAtLeastOneExists(hasText("Målt mot grensene"), 10_000)
+        rule.runOnUiThread { monitor.setDemo(false) }
+        until("ekte modus") { !monitor.live.value.demo }
+        assertTrue("Demotall havnet i ekte database", monitor.db.speeds(0, Long.MAX_VALUE).isEmpty())
+    }
+
+    @Test fun d_infoMedVersjonOgOppdatering() {
+        rule.onAllNodes(hasContentDescription("Info", substring = true)).onFirst().performClick()
+        rule.onNodeWithText("© 2026 e-tech75").assertIsDisplayed()
+        rule.onNodeWithText(BuildConfig.VERSION_NAME).assertIsDisplayed()
+        if (Updater.state.value !is Update.Available) {
+            until("stille sjekk") { Updater.state.value !is Update.Checking }
+            rule.onNodeWithText("Se etter oppdatering").performClick()
+            until("svar fra GitHub") { Updater.state.value.let { it is Update.Latest || it is Update.Available || it is Update.Failed } }
+        }
+        android.util.Log.i("OversightTest", "Oppdatering: ${Updater.state.value}")
+        shot("info")
+    }
+
+    @Test fun e_innstillingerOgUtseende() {
+        rule.runOnUiThread { monitor.setDemo(true) }
+        // På telefon er innstillingene et tannhjul, på nettbrett et punkt i menyen.
+        val gear = rule.onAllNodes(hasContentDescription("Innstillinger"))
+        if (gear.fetchSemanticsNodes().isNotEmpty()) gear.onFirst().performClick() else open("Innstillinger")
+        shot("innstillinger")
+        rule.onNodeWithText("Lys").performScrollTo().performClick()
+        shot("lys-innstillinger")
+        open("Nå")
+        until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
+        shot("lys-naa")
+        rule.activityRule.scenario.recreate()
+        shot("lys-omstart")
+        assertEquals(Look.DAY, monitor.settings.look)
+        rule.runOnUiThread { monitor.settings.look = Look.NIGHT; monitor.setDemo(false) }
+    }
+
+    @Test fun c_tjenestenMaalerUtenSkjerm() {
+        rule.runOnUiThread { MonitorService.set(rule.activity, true) }
+        until("antennen") { monitor.live.value.dishFresh }
+        dev.pressHome()
+        val n = monitor.live.value.pings.lastOrNull()?.first ?: 0
+        Thread.sleep(9000)
+        assertTrue("Målingen stoppet da appen ble lagt bort", (monitor.live.value.pings.lastOrNull()?.first ?: 0) > n + 5000)
+        ins.targetContext.let { MonitorService.set(it, false) }
+    }
+}

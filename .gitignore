@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.apk
+!release/*.apk
+.idea/
+.kotlin/
+bilder/
+resultat.txt

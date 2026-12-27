@@ -1,0 +1,20 @@
+# Notater for Claude
+
+Android-app (Kotlin, Jetpack Compose) for telefon og nettbrett. Samme oppsett som de andre appene til e-tech75, men med
+ett offentlig repo for både kode og releases.
+
+- `applicationId` er `no.oversight.starlink` og må aldri endres, ellers mister brukerne oppdateringer.
+- Signering: alias `oversight`, secrets `SIGNING_KEYSTORE_B64` og `SIGNING_PASSWORD`. Bare navnene skrives ned, aldri verdiene.
+- Versjon: `versionCode` = `github.run_number`, `versionName` = `0.2.<nr>`. Endres workflow-navnet eller fila,
+  begynner nummeret på nytt og oppdateringer slutter å virke.
+- Selvoppdatering: `Updater.kt` leser siste release i dette repoet.
+- `core/` er ren Kotlin med protokoll, målemotor og vurdering. `:core:fakeDish` er antennen CI tester mot.
+- Emulatortesten kjører på telefon og nettbrett. Skjermbildene ligger som base64 i jobbloggen.
+- Serienummer og posisjon leses bevisst ikke fra antennen.
+
+## Arbeidsflyt
+1. Jobb på branch `claude/<tema>`, push, la CI teste.
+2. PR med kort norsk tittel. Tittelen blir release-notatet.
+3. Eieren merger. Bare `main` publiserer.
+
+Svar og brukerrettet tekst på norsk.
