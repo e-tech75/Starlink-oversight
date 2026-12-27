@@ -2,6 +2,11 @@
 
 Android-app for telefon og nettbrett som måler Starlink-linja, viser hvor feilen ligger, og lager en testrapport for en ny antenne.
 
+## Installer
+
+Last ned [Starlink-Oversight-0.1.0.apk](release/Starlink-Oversight-0.1.0.apk) på enheten, åpne fila, og tillat installasjon når Android spør.
+Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mot en ekte antenne ennå.
+
 ## Funksjoner
 
 - **Nå:** ping, ruter, antenne og internett hver for seg, og trafikken gjennom antennen.
