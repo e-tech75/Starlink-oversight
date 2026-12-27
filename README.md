@@ -17,7 +17,7 @@ Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mo
 - **Test:** 1, 3 eller 7 døgn med samlet vurdering og rapport.
 - **Demo:** prøv alt uten antenne.
 
-Antennen blir bare lest. Målingene blir på enheten. Appen spør GitHub om ny versjon, høyst to ganger i døgnet.
+Antennen blir bare lest. Målingene blir på enheten. Appen spør GitHub om ny versjon når den åpnes.
 
 ## Slik måles det
 

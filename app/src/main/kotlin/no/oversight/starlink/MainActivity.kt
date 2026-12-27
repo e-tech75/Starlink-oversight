@@ -1,7 +1,7 @@
 package no.oversight.starlink
 
 import android.Manifest
-import android.app.Activity
+import android.content.res.Configuration
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -67,10 +68,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.material3.Icon
@@ -103,7 +104,7 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        edgeToEdge(night(monitor.settings.look, resources.configuration.isNightModeActive()))
         setContent {
             var look by remember { mutableStateOf(monitor.settings.look) }
             Theme(look) { Root(monitor) { look = it; monitor.settings.look = it } }
@@ -126,16 +127,23 @@ class MainActivity : ComponentActivity() {
 /** Lys er standard. Natt og «følg enheten» velges i innstillingene. */
 enum class Look(val title: String) { DAY("Lys"), NIGHT("Natt"), SYSTEM("Følg enheten") }
 
+private fun night(look: Look, system: Boolean) = look == Look.NIGHT || look == Look.SYSTEM && system
+private fun Configuration.isNightModeActive() = uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+/** Himmelen går helt ut i kantene. Vinduet bak har samme farge, så ingenting blinker ved oppstart. */
+private fun ComponentActivity.edgeToEdge(night: Boolean) {
+    val clear = android.graphics.Color.TRANSPARENT
+    val style = if (night) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+    enableEdgeToEdge(style, style)
+    window.setBackgroundDrawable((if (night) Night else Day).skyTop.toArgb().toDrawable())
+}
+
 @Composable
 fun Theme(look: Look, content: @Composable () -> Unit) {
-    val night = look == Look.NIGHT || look == Look.SYSTEM && isSystemInDarkTheme()
+    val night = night(look, isSystemInDarkTheme())
     val t = if (night) Night else Day
-    val view = LocalView.current
-    LaunchedEffect(night) {
-        (view.context as? Activity)?.window?.let {
-            WindowCompat.getInsetsController(it, view).apply { isAppearanceLightStatusBars = !night; isAppearanceLightNavigationBars = !night }
-        }
-    }
+    val activity = LocalContext.current as? ComponentActivity
+    LaunchedEffect(night) { activity?.edgeToEdge(night) }
     val base = if (night) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(
         primary = if (night) Color(0xFF3F8DF5) else Color(0xFF1A66D6), onPrimary = Color.White, background = t.skyMid, surface = t.solid,

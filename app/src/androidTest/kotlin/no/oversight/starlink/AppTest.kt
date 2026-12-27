@@ -10,6 +10,7 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -94,10 +95,18 @@ class AppTest {
     }
 
     @Test fun e_nattmodus() {
-        rule.runOnUiThread { monitor.settings.look = Look.NIGHT; monitor.setDemo(true) }
-        rule.activityRule.scenario.recreate()
+        rule.runOnUiThread { monitor.setDemo(true) }
+        // På telefon er innstillingene et tannhjul, på nettbrett et punkt i menyen.
+        val gear = rule.onAllNodes(hasContentDescription("Innstillinger"))
+        if (gear.fetchSemanticsNodes().isNotEmpty()) gear.onFirst().performClick() else open("Innstillinger")
+        shot("innstillinger")
+        rule.onNodeWithText("Natt").performScrollTo().performClick()
+        shot("natt-innstillinger")
+        open("Nå")
         until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
         shot("natt-naa")
+        rule.activityRule.scenario.recreate()
+        shot("natt-omstart")
         rule.runOnUiThread { monitor.settings.look = Look.DAY; monitor.setDemo(false) }
     }
 

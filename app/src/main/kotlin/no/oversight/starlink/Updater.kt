@@ -52,7 +52,7 @@ object Updater {
         state.value = Update.Checking
         scope.launch {
             state.value = try {
-                latest().also { checkedAt = System.currentTimeMillis() }
+                (try { latest() } catch (e: IOException) { Log.w(TAG, "API svarte ikke: ${e.message}"); latestFromPage() }).also { checkedAt = System.currentTimeMillis() }
             } catch (e: IOException) {
                 Log.w(TAG, "Sjekk feilet", e)
                 if (quiet) Update.Idle else Update.Failed("Fikk ikke kontakt med GitHub. Prøv igjen senere.")
@@ -76,6 +76,20 @@ object Updater {
                 .firstOrNull { it.startsWith("https://github.com/$REPO/releases/download/") && it.endsWith(".apk") }
                 ?: return Update.Failed("Versjon ${tag.drop(1)} finnes, men mangler installasjonsfil.")
             return Update.Available(tag.drop(1), url, j.optString("body").trim().take(500))
+        }
+    }
+
+    /**
+     * API-et har en grense per IP-adresse, og Starlink deler adresser mellom kunder. Den vanlige siden har ikke den grensen:
+     * /releases/latest viser videre til /releases/tag/v0.2.N, og filnavnet følger av versjonen.
+     */
+    private fun latestFromPage(): Update {
+        val req = Request.Builder().url("https://github.com/$REPO/releases/latest").head().build()
+        http.newBuilder().followRedirects(false).build().newCall(req).execute().use { r ->
+            if (!r.isRedirect) throw IOException("HTTP ${r.code}")
+            val name = r.header("Location").orEmpty().substringAfterLast('/')
+            if (!Version.isNewer(name, BuildConfig.VERSION_CODE)) return Update.Latest
+            return Update.Available(name.drop(1), "https://github.com/$REPO/releases/download/$name/Starlink-Oversight-${name.drop(1)}.apk", "")
         }
     }
 
