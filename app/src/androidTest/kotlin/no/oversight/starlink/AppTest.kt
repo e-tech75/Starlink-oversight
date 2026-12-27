@@ -27,7 +27,10 @@ class AppTest {
     private val monitor get() = rule.activity.monitor
 
     private fun shot(name: String) {
-        Thread.sleep(1200)
+        rule.waitForIdle() // testklokka tegner bare når den blir bedt om det
+        Thread.sleep(1500)
+        rule.waitForIdle()
+        Thread.sleep(300)
         dev.takeScreenshot(File(rule.activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "$name.png"))
     }
 

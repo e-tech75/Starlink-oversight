@@ -93,7 +93,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                             Mode.DOWN -> "Linja er nede"
                             Mode.OK -> when (grade) { Grade.GOOD -> "Linja er god"; Grade.OK -> "Linja er litt treg"; Grade.BAD -> "Linja er treg"; Grade.NONE -> "Måler" }
                             Mode.NO_LAN -> "Ikke på hjemmenettet"
-                            Mode.NOT_STARLINK -> "Fant ikke antennen"
+                            Mode.NOT_STARLINK -> if (l.dishMissing) "Fant ikke antennen" else "Leter etter antennen"
                             Mode.STOPPED -> "Starter"
                         },
                         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
@@ -103,14 +103,14 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                             Mode.DOWN -> "Siden ${clock.at(l.outageSince ?: 0)}. Trolig årsak: ${l.outageCause?.title?.lowercase()}. ${l.outageCause?.advice.orEmpty()}"
                             Mode.OK -> "Ping ${T.num(ping, "ms")}, jitter ${T.num(jitter, "ms")} de siste to minuttene."
                             Mode.NO_LAN -> "Koble enheten til Wi-Fi hjemme. Mobilnettet måles ikke."
-                            Mode.NOT_STARLINK -> "Ingen Starlink-antenne svarte på dette nettet, så ingenting lagres. Bruker du egen ruter, kan den stenge for 192.168.100.1."
+                            Mode.NOT_STARLINK -> if (!l.dishMissing) "Tar noen sekunder." else "Ingen Starlink-antenne svarte på dette nettet, så ingenting lagres. Bruker du egen ruter, kan den stenge for 192.168.100.1."
                             Mode.STOPPED -> ""
                         }
                     )
                 }
             }
-            if (l.mode == Mode.NOT_STARLINK) Action("Mål dette nettet likevel", primary = false) { m.settings.anyNetwork = true }
-            if (!l.demo && l.dish == null && l.mode != Mode.OK) Action("Prøv appen med demotall", primary = false) { m.setDemo(true) }
+            if (l.mode == Mode.NOT_STARLINK && l.dishMissing) Action("Mål dette nettet likevel", primary = false) { m.settings.anyNetwork = true }
+            if (!l.demo && l.dish == null && (l.mode == Mode.NO_LAN || l.dishMissing && l.mode == Mode.NOT_STARLINK)) Action("Prøv appen med demotall", primary = false) { m.setDemo(true) }
         }
 
         card("Veien ut") {

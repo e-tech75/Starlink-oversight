@@ -73,6 +73,8 @@ data class Live(
     /** Antennen har svart på dette nettet, også om den er stille akkurat nå. */
     val dishKnown: Boolean = false,
     val dishFresh: Boolean = false,
+    /** Antennen er spurt nok ganger til å si at den ikke er på dette nettet. */
+    val dishMissing: Boolean = false,
     val map: ObstructionMap? = null,
     val watts: Float? = null,
     val outageSince: Long? = null,
@@ -175,7 +177,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
             val lan = if (demo) null else watcher.lan.value
             if (!demo && lan?.net != net) {
                 net = lan?.net
-                _live.update { it.copy(gwKnown = false, dishKnown = false, dishFresh = false, dish = null, gwMs = null) }
+                _live.update { it.copy(gwKnown = false, dishKnown = false, dishFresh = false, dishMissing = false, dish = null, gwMs = null) }
             }
             val sample: Sample
             if (demo) {
@@ -227,6 +229,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                     net = lan?.net
                     client = lan?.let { DishClient(it.net.socketFactory) }
                     lastHistory = 0
+                    fails = 0
                 }
                 val src: DishSource? = if (demo) fake else client
                 val now = System.currentTimeMillis()
@@ -236,14 +239,14 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                     fails = 0
                     if (!demo) withContext(single) { compare(before, s, store) }
                     before = s
-                    _live.update { it.copy(dish = s, dishKnown = true, dishFresh = true) }
+                    _live.update { it.copy(dish = s, dishKnown = true, dishFresh = true, dishMissing = false, mode = if (it.mode == Mode.NOT_STARLINK) Mode.OK else it.mode) }
                     if (now - lastHistory > HISTORY) {
                         lastHistory = now
                         history(src, store, demo)
                     }
                 } else {
                     fails++
-                    if (fails >= 2) _live.update { it.copy(dishFresh = false) }
+                    if (fails >= 2 && src != null) _live.update { it.copy(dishFresh = false, dishMissing = !it.dishKnown) }
                 }
                 val fast = visible || engine.outageSince != null
                 delay(if (fast) 2_000 else 10_000)
