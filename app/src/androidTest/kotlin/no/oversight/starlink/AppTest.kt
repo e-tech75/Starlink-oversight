@@ -1,0 +1,86 @@
+package no.oversight.starlink
+
+import android.os.Environment
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Kjøres mot den falske antennen. .github/scripts/emulator.sh kutter nettet når logglinja «KUTT» kommer. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class AppTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private val dev = UiDevice.getInstance(ins)
+    private val monitor get() = rule.activity.monitor
+
+    private fun shot(name: String) {
+        Thread.sleep(1200)
+        dev.takeScreenshot(File(rule.activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "$name.png"))
+    }
+
+    private fun open(tab: String) { rule.onAllNodesWithText(tab).onFirst().performClick() }
+    private fun signal(s: String) = android.util.Log.i("OversightTest", s)
+    private fun until(what: String, seconds: Int = 60, f: () -> Boolean) {
+        val end = System.currentTimeMillis() + seconds * 1000
+        while (!f()) {
+            assertTrue("Ventet for lenge på: $what. ${monitor.live.value.copy(map = null, pings = emptyList())}", System.currentTimeMillis() < end)
+            Thread.sleep(300)
+        }
+    }
+
+    @Test fun a_ekteMaalingOgBrudd() {
+        until("antennen") { monitor.live.value.let { it.dishFresh && it.map != null && it.mode == Mode.OK } }
+        val d = monitor.live.value.dish!!
+        assertEquals("fake_dish", d.hardware)
+        assertEquals(42f, d.downMbps, 0.1f)
+        until("nok målinger") { monitor.live.value.pings.count { it.second != null } >= 8 }
+        shot("ekte-naa")
+        open("Antenne"); shot("ekte-antenne")
+        open("Nå")
+        signal("KUTT")
+        until("bruddet") { monitor.live.value.mode == Mode.DOWN }
+        rule.waitUntilAtLeastOneExists(hasText("Linja er nede"), 10_000)
+        shot("ekte-brudd")
+        Thread.sleep(5000)
+        signal("GJENOPPRETT")
+        until("at linja kommer tilbake") { monitor.live.value.mode == Mode.OK }
+        until("lagret brudd") { monitor.db.outages(0, Long.MAX_VALUE).isNotEmpty() }
+        val o = monitor.db.outages(0, Long.MAX_VALUE).first()
+        assertEquals("OBSTRUCTED", o.cause.name)
+        assertTrue("Varighet ${o.durationMs}", o.durationMs in 5_000..60_000)
+        assertTrue(monitor.live.value.watts == 52f)
+    }
+
+    @Test fun b_demoOgAlleSkjermer() {
+        rule.runOnUiThread { monitor.setDemo(true) }
+        until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
+        for (t in listOf("Nå", "Brudd", "Antenne", "Statistikk", "Test")) { open(t); shot("demo-$t".replace("å", "aa")) }
+        rule.waitUntilAtLeastOneExists(hasText("Målt mot grensene"), 10_000)
+        rule.runOnUiThread { monitor.setDemo(false) }
+        until("ekte modus") { !monitor.live.value.demo }
+        assertTrue("Demotall havnet i ekte database", monitor.db.speeds(0, Long.MAX_VALUE).isEmpty())
+    }
+
+    @Test fun c_tjenestenMaalerUtenSkjerm() {
+        rule.runOnUiThread { MonitorService.set(rule.activity, true) }
+        until("antennen") { monitor.live.value.dishFresh }
+        dev.pressHome()
+        val n = monitor.live.value.pings.lastOrNull()?.first ?: 0
+        Thread.sleep(9000)
+        assertTrue("Målingen stoppet da appen ble lagt bort", (monitor.live.value.pings.lastOrNull()?.first ?: 0) > n + 5000)
+        ins.targetContext.let { MonitorService.set(it, false) }
+    }
+}

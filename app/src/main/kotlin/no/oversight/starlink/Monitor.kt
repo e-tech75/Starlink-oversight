@@ -1,0 +1,347 @@
+package no.oversight.starlink
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Network
+import androidx.core.content.edit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import no.oversight.starlink.core.Cause
+import no.oversight.starlink.core.DemoDish
+import no.oversight.starlink.core.DishClient
+import no.oversight.starlink.core.DishSource
+import no.oversight.starlink.core.DishStatus
+import no.oversight.starlink.core.Engine
+import no.oversight.starlink.core.EngineSink
+import no.oversight.starlink.core.Minute
+import no.oversight.starlink.core.ObstructionMap
+import no.oversight.starlink.core.Outage
+import no.oversight.starlink.core.Sample
+import no.oversight.starlink.core.Speed
+import no.oversight.starlink.core.Text
+import java.io.IOException
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+class Settings(context: Context) {
+    val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var demo: Boolean by bool("demo", false)
+    var alwaysOn: Boolean by bool("always_on", false)
+    /** Mål også når antennen ikke er funnet, for eksempel på fiber før bytte. */
+    var anyNetwork: Boolean by bool("any_network", false)
+    var autoSpeed: Boolean by bool("auto_speed", false)
+    var name: String
+        get() = prefs.getString("name", "").orEmpty()
+        set(v) = prefs.edit { putString("name", v) }
+    var testStart: Long
+        get() = prefs.getLong("test_start", 0)
+        set(v) = prefs.edit { putLong("test_start", v) }
+    var testHours: Int
+        get() = prefs.getInt("test_hours", 72)
+        set(v) = prefs.edit { putInt("test_hours", v) }
+
+    private fun bool(key: String, def: Boolean) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {
+        override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getBoolean(key, def)
+        override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: Boolean) = prefs.edit { putBoolean(key, value) }
+    }
+}
+
+enum class Mode { STOPPED, NO_LAN, NOT_STARLINK, OK, DOWN }
+
+data class Live(
+    val mode: Mode = Mode.STOPPED,
+    val demo: Boolean = false,
+    val lan: Lan? = null,
+    val pings: List<Pair<Long, Float?>> = emptyList(),
+    val gwMs: Float? = null,
+    val gwKnown: Boolean = false,
+    val dish: DishStatus? = null,
+    /** Antennen har svart på dette nettet, også om den er stille akkurat nå. */
+    val dishKnown: Boolean = false,
+    val dishFresh: Boolean = false,
+    val map: ObstructionMap? = null,
+    val watts: Float? = null,
+    val outageSince: Long? = null,
+    val outageCause: Cause? = null,
+    val speedPhase: String? = null,
+    val speedNow: Float = 0f,
+    val speedError: String? = null,
+    /** Øker når noe nytt er lagret, så skjermene leser på nytt. */
+    val rev: Int = 0,
+) {
+    val net get() = pings.lastOrNull()?.second
+}
+
+/** Kjører målingene. Går så lenge appen er synlig eller tjenesten er på. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class Monitor(private val app: Context, val settings: Settings, private val watcher: LanWatcher, private val alerts: Alerts) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val single = Dispatchers.IO.limitedParallelism(1) // motoren og databasen tåler bare én om gangen
+    private val _live = MutableStateFlow(Live())
+    val live: StateFlow<Live> = _live.asStateFlow()
+
+    private var realDb = Db(app, "oversight.db")
+    private var demoDb = Db(app, "demo.db")
+    val db: Db get() = if (settings.demo) demoDb else realDb
+
+    private var visible = false
+    private var service = false
+    private var job: Job? = null
+    @Volatile private var speedBusy = false
+
+    fun setVisible(v: Boolean) { visible = v; refresh() }
+    fun setService(v: Boolean) { service = v; refresh() }
+
+    @Synchronized
+    private fun refresh() {
+        val want = visible || service
+        if (want && job?.isActive != true) job = scope.launch { run() }
+        if (!want) { job?.cancel(); job = null }
+    }
+
+    @Synchronized
+    private fun restart() {
+        val old = job
+        job = null
+        old?.cancel()
+        if (visible || service) job = scope.launch { old?.join(); run() }
+    }
+
+    fun setDemo(on: Boolean) {
+        scope.launch {
+            job?.let { it.cancel(); it.join() }
+            withContext(single) {
+                settings.demo = on
+                if (on) DemoDish.seed(System.currentTimeMillis()).let { demoDb.seed(it.minutes, it.outages, it.speeds) }
+            }
+            _live.value = Live(demo = on, rev = _live.value.rev + 1)
+            restart()
+        }
+    }
+
+    suspend fun <T> read(f: (Db) -> T): T = withContext(Dispatchers.IO) { f(db) }
+
+    fun clearAll() { scope.launch(single) { db.clear(); changed() } }
+
+    private fun changed() = _live.update { it.copy(rev = it.rev + 1) }
+
+    private suspend fun run() {
+        val demo = settings.demo
+        val store = db
+        val fake = DemoDish()
+        val engine = Engine(object : EngineSink {
+            override fun onMinute(m: Minute) { store.add(m); changed() }
+            override fun onOutageStart(start: Long, cause: Cause) { if (!demo) alerts.outageStart(start, cause) }
+            override fun onOutageEnd(o: Outage) {
+                store.add(o)
+                if (!demo) alerts.outageEnd(o)
+                changed()
+            }
+        })
+        _live.update { Live(demo = demo, rev = it.rev) }
+        withContext(single) { store.prune(System.currentTimeMillis()) }
+        try {
+            kotlinx.coroutines.coroutineScope {
+                launch { probeLoop(engine, demo, fake) }
+                launch { dishLoop(engine, store, demo, fake) }
+                if (!demo) launch { speedLoop(store) }
+            }
+        } finally {
+            withContext(NonCancellable + single) { engine.stop() }
+            _live.update { it.copy(mode = Mode.STOPPED, outageSince = null, outageCause = null) }
+        }
+    }
+
+    private suspend fun probeLoop(engine: Engine, demo: Boolean, fake: DemoDish) = kotlinx.coroutines.coroutineScope {
+        var net: Network? = null
+        var turn = 0
+        while (isActive) {
+            val began = System.nanoTime()
+            val now = System.currentTimeMillis()
+            val lan = if (demo) null else watcher.lan.value
+            if (!demo && lan?.net != net) {
+                net = lan?.net
+                _live.update { it.copy(gwKnown = false, dishKnown = false, dishFresh = false, dish = null, gwMs = null) }
+            }
+            val sample: Sample
+            if (demo) {
+                val ms = if (fake.down(now)) null else fake.status().pingMs
+                sample = Sample(now, true, ms, 3f + turn % 3, true)
+                _live.update { it.copy(gwKnown = true, gwMs = sample.gwMs) }
+            } else if (lan == null) {
+                sample = Sample(now, false, null)
+                _live.update { it.copy(mode = Mode.NO_LAN, lan = null) }
+            } else {
+                val gw = async(Dispatchers.IO) { lan.gateway?.let { Probe.gateway(lan.net, it) } }
+                val first = Probe.targets[turn % 2]
+                val a = withContext(Dispatchers.IO) { Probe.connect(lan.net, first, 443) }
+                val b = if (a == null) withContext(Dispatchers.IO) { Probe.connect(lan.net, Probe.targets[(turn + 1) % 2], 443) } else null
+                val g = gw.await()
+                val known = _live.value.gwKnown || g != null
+                _live.update { it.copy(lan = watcher.lan.value ?: lan, gwMs = g, gwKnown = known) }
+                val on = settings.anyNetwork || _live.value.dishKnown
+                sample = Sample(now, on, a ?: b, g, known, sent = if (a == null) 2 else 1, lost = if (a != null) 0 else if (b != null) 1 else 2)
+            }
+            turn++
+            withContext(single) { engine.tick(sample) }
+            _live.update {
+                it.copy(
+                    mode = when {
+                        !sample.onLine -> if (lan == null) Mode.NO_LAN else Mode.NOT_STARLINK
+                        engine.outageSince != null -> Mode.DOWN
+                        else -> Mode.OK
+                    },
+                    outageSince = engine.outageSince, outageCause = engine.currentCause,
+                    pings = if (lan == null && !demo) it.pings else (it.pings + (now to sample.netMs)).takeLast(LIVE_POINTS),
+                )
+            }
+            delay((STEP - (System.nanoTime() - began) / 1_000_000).coerceAtLeast(200))
+        }
+    }
+
+    private suspend fun dishLoop(engine: Engine, store: Db, demo: Boolean, fake: DemoDish) = kotlinx.coroutines.coroutineScope {
+        var net: Network? = null
+        var client: DishClient? = null
+        var lastHistory = 0L
+        var fails = 0
+        var before: DishStatus? = null
+        try {
+            while (isActive) {
+                val lan = watcher.lan.value
+                if (!demo && lan?.net != net) {
+                    client?.close()
+                    net = lan?.net
+                    client = lan?.let { DishClient(it.net.socketFactory) }
+                    lastHistory = 0
+                }
+                val src: DishSource? = if (demo) fake else client
+                val now = System.currentTimeMillis()
+                val s = src?.let { withContext(Dispatchers.IO) { try { it.status() } catch (_: IOException) { null } } }
+                if (src != null) withContext(single) { engine.onDish(System.currentTimeMillis(), s) }
+                if (s != null) {
+                    fails = 0
+                    if (!demo) withContext(single) { compare(before, s, store) }
+                    before = s
+                    _live.update { it.copy(dish = s, dishKnown = true, dishFresh = true) }
+                    if (now - lastHistory > HISTORY) {
+                        lastHistory = now
+                        history(src, store, demo)
+                    }
+                } else {
+                    fails++
+                    if (fails >= 2) _live.update { it.copy(dishFresh = false) }
+                }
+                val fast = visible || engine.outageSince != null
+                delay(if (fast) 2_000 else 10_000)
+            }
+        } finally {
+            client?.close()
+        }
+    }
+
+    private suspend fun history(src: DishSource, store: Db, demo: Boolean) {
+        val (h, m) = withContext(Dispatchers.IO) {
+            val h = try { src.history() } catch (_: IOException) { null }
+            val m = try { src.map() } catch (_: IOException) { null }
+            h to m
+        }
+        _live.update { it.copy(map = m ?: it.map, watts = h?.avgWatts ?: it.watts) }
+        if (h == null || demo) return
+        withContext(single) {
+            store.mergeDish(h.outages)
+            val since = settings.prefs.getLong("counter", -1)
+            if (since >= 0) h.bytesSince(since).let { (d, u) -> store.addUsage(LocalDate.now(), d, u) }
+            settings.prefs.edit { putLong("counter", h.counter) }
+        }
+        changed()
+    }
+
+    /** Logger endringer på antennen, og varsler om dem som betyr noe. */
+    private fun compare(a: DishStatus?, b: DishStatus, store: Db) {
+        fun log(title: String, text: String, notify: Boolean) {
+            store.add(Event(System.currentTimeMillis(), title, text))
+            if (notify) alerts.event(title, text)
+            changed()
+        }
+        val p = settings.prefs
+        val sw = p.getString("sw", null)
+        if (b.software.isNotEmpty() && b.software != sw) {
+            if (sw != null) log("Ny programvare i antennen", "Fra $sw til ${b.software}. Følg med på ping og fart de neste dagene.", false)
+            p.edit { putString("sw", b.software) }
+        }
+        val boots = p.getInt("boots", -1)
+        if (b.bootCount != null && b.bootCount != boots) {
+            if (boots >= 0) log("Antennen startet på nytt", "Årsak: ${b.bootReason ?: "ikke oppgitt av antennen"}.", true)
+            p.edit { putInt("boots", b.bootCount!!) }
+        }
+        for (n in b.alerts - a?.alerts.orEmpty().toSet()) log(n.title, n.advice, n.serious)
+        if (a != null) for (n in a.alerts - b.alerts.toSet()) log("Over: ${n.title.lowercase()}", "Antennen melder ikke lenger dette.", false)
+        if (b.blocked != null && b.blocked != a?.blocked) log("Starlink har sperret linja", "Årsak: ${b.blocked}. Se abonnementet i Starlink-appen.", true)
+    }
+
+    // ---------- fartstest ----------
+
+    fun speedTest() { scope.launch { speed(db) } }
+
+    private suspend fun speed(store: Db) {
+        if (speedBusy) return
+        speedBusy = true
+        _live.update { it.copy(speedPhase = "Starter", speedNow = 0f, speedError = null) }
+        try {
+            if (settings.demo) {
+                repeat(8) { i ->
+                    _live.update { it.copy(speedPhase = if (i < 4) "Laster ned" else "Laster opp", speedNow = if (i < 4) 180f + 9 * i else 18f + i) }
+                    delay(300)
+                }
+                withContext(single) { store.add(Speed(System.currentTimeMillis(), 214f, 24f, 32f)) }
+            } else {
+                val lan = watcher.lan.value ?: throw IOException("enheten er ikke på hjemmenettet")
+                val r = withContext(Dispatchers.IO) {
+                    SpeedTest(lan.net).run(System.currentTimeMillis(), _live.value.net) { n, v -> _live.update { it.copy(speedPhase = n, speedNow = v) } }
+                }
+                withContext(single) { store.add(r) }
+            }
+            changed()
+        } catch (e: IOException) {
+            _live.update { it.copy(speedError = "Testen ble ikke fullført: ${e.message ?: "ukjent feil"}") }
+        } finally {
+            speedBusy = false
+            _live.update { it.copy(speedPhase = null) }
+        }
+    }
+
+    /** Faste tester natt, dag og kveld. Kjøres bare på Starlink-nettet. */
+    private suspend fun speedLoop(store: Db) {
+        while (true) {
+            delay(60_000)
+            if (!settings.autoSpeed || _live.value.mode != Mode.OK || !_live.value.dishKnown) continue
+            val now = LocalDateTime.now()
+            val slot = SLOTS.lastOrNull { now.hour >= it && now.hour < it + 3 } ?: continue
+            val key = "${now.toLocalDate()}-$slot"
+            if (settings.prefs.getString("speed_slot", "") == key) continue
+            settings.prefs.edit { putString("speed_slot", key) }
+            speed(store)
+        }
+    }
+
+    private companion object {
+        const val STEP = 3_000L
+        const val HISTORY = 5 * 60_000L
+        const val LIVE_POINTS = 200
+        val SLOTS = listOf(3, 12, 20)
+    }
+}
