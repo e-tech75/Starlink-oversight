@@ -48,7 +48,7 @@ class Settings(context: Context) {
     var anyNetwork: Boolean by bool("any_network", false)
     var autoSpeed: Boolean by bool("auto_speed", false)
     var look: Look
-        get() = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.DAY
+        get() = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.NIGHT
         set(v) = prefs.edit { putString("look", v.name) }
     var name: String
         get() = prefs.getString("name", "").orEmpty()

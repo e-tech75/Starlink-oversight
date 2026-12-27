@@ -124,8 +124,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Lys er standard. Natt og «følg enheten» velges i innstillingene. */
-enum class Look(val title: String) { DAY("Lys"), NIGHT("Natt"), SYSTEM("Følg enheten") }
+/** Mørkeblå er standard. Lys og «følg enheten» velges i innstillingene. */
+enum class Look(val title: String) { NIGHT("Mørkeblå"), DAY("Lys"), SYSTEM("Følg enheten") }
 
 private fun night(look: Look, system: Boolean) = look == Look.NIGHT || look == Look.SYSTEM && system
 private fun Configuration.isNightModeActive() = uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES

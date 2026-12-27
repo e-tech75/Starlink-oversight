@@ -1,3 +1,6 @@
 <resources>
-    <style name="Theme.Oversight" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="sky">#071630</color>
+    <style name="Theme.Oversight" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sky</item>
+    </style>
 </resources>

@@ -94,20 +94,21 @@ class AppTest {
         shot("info")
     }
 
-    @Test fun e_nattmodus() {
+    @Test fun e_innstillingerOgUtseende() {
         rule.runOnUiThread { monitor.setDemo(true) }
         // På telefon er innstillingene et tannhjul, på nettbrett et punkt i menyen.
         val gear = rule.onAllNodes(hasContentDescription("Innstillinger"))
         if (gear.fetchSemanticsNodes().isNotEmpty()) gear.onFirst().performClick() else open("Innstillinger")
         shot("innstillinger")
-        rule.onNodeWithText("Natt").performScrollTo().performClick()
-        shot("natt-innstillinger")
+        rule.onNodeWithText("Lys").performScrollTo().performClick()
+        shot("lys-innstillinger")
         open("Nå")
         until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
-        shot("natt-naa")
+        shot("lys-naa")
         rule.activityRule.scenario.recreate()
-        shot("natt-omstart")
-        rule.runOnUiThread { monitor.settings.look = Look.DAY; monitor.setDemo(false) }
+        shot("lys-omstart")
+        assertEquals(Look.DAY, monitor.settings.look)
+        rule.runOnUiThread { monitor.settings.look = Look.NIGHT; monitor.setDemo(false) }
     }
 
     @Test fun c_tjenestenMaalerUtenSkjerm() {
