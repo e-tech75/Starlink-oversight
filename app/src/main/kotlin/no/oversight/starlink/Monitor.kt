@@ -26,11 +26,14 @@ import no.oversight.starlink.core.DishSource
 import no.oversight.starlink.core.DishStatus
 import no.oversight.starlink.core.Engine
 import no.oversight.starlink.core.EngineSink
+import no.oversight.starlink.core.Grade
+import no.oversight.starlink.core.Limits
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.ObstructionMap
 import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Sample
 import no.oversight.starlink.core.Speed
+import no.oversight.starlink.core.Summary
 import no.oversight.starlink.core.Text
 import java.io.IOException
 import java.time.LocalDate
@@ -44,6 +47,9 @@ class Settings(context: Context) {
     /** Mål også når antennen ikke er funnet, for eksempel på fiber før bytte. */
     var anyNetwork: Boolean by bool("any_network", false)
     var autoSpeed: Boolean by bool("auto_speed", false)
+    var look: Look
+        get() = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.DAY
+        set(v) = prefs.edit { putString("look", v.name) }
     var name: String
         get() = prefs.getString("name", "").orEmpty()
         set(v) = prefs.edit { putString("name", v) }
@@ -65,6 +71,8 @@ enum class Mode { STOPPED, NO_LAN, NOT_STARLINK, OK, DOWN }
 data class Live(
     val mode: Mode = Mode.STOPPED,
     val demo: Boolean = false,
+    /** Tjenesten går, så målingen fortsetter når appen lukkes. */
+    val service: Boolean = false,
     val lan: Lan? = null,
     val pings: List<Pair<Long, Float?>> = emptyList(),
     val gwMs: Float? = null,
@@ -86,6 +94,17 @@ data class Live(
     val rev: Int = 0,
 ) {
     val net get() = pings.lastOrNull()?.second
+
+    /** De siste to minuttene. */
+    private val recent get() = pings.takeLast(40).mapNotNull { it.second }
+    val ping get() = Summary.median(recent)
+    val jitter get() = Engine.jitter(recent)
+
+    fun grade() = when (mode) {
+        Mode.DOWN -> Grade.BAD
+        Mode.OK -> if (recent.size < 5) Grade.NONE else maxOf(Limits.ping(ping), Limits.jitter(jitter))
+        else -> Grade.NONE
+    }
 }
 
 /** Kjører målingene. Går så lenge appen er synlig eller tjenesten er på. */
@@ -106,7 +125,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     @Volatile private var speedBusy = false
 
     fun setVisible(v: Boolean) { visible = v; refresh() }
-    fun setService(v: Boolean) { service = v; refresh() }
+    fun setService(v: Boolean) { service = v; _live.update { it.copy(service = v) }; refresh() }
 
     @Synchronized
     private fun refresh() {
@@ -130,7 +149,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                 settings.demo = on
                 if (on) DemoDish.seed(System.currentTimeMillis()).let { demoDb.seed(it.minutes, it.outages, it.speeds) }
             }
-            _live.value = Live(demo = on, rev = _live.value.rev + 1)
+            _live.value = Live(demo = on, service = service, rev = _live.value.rev + 1)
             restart()
         }
     }
@@ -154,7 +173,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                 changed()
             }
         })
-        _live.update { Live(demo = demo, rev = it.rev) }
+        _live.update { Live(demo = demo, service = service, rev = it.rev) }
         withContext(single) { store.prune(System.currentTimeMillis()) }
         try {
             kotlinx.coroutines.coroutineScope {

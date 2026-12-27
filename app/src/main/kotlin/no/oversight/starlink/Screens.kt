@@ -15,6 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cable
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.SatelliteAlt
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -40,7 +46,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.Cause
-import no.oversight.starlink.core.Engine
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Limits
 import no.oversight.starlink.core.Minute
@@ -73,60 +78,68 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
     val sum by dbState(m, l.rev, l.demo, null as Summary?) { System.currentTimeMillis().let { n -> load(it, n - DAY, n) } }
     var always by remember { mutableStateOf(m.settings.alwaysOn) }
     val setAlways = rememberAlwaysOn(m) { always = it }
-    val recent = l.pings.takeLast(40)
-    val ok = recent.mapNotNull { it.second }
-    val ping = Summary.median(ok)
-    val jitter = Engine.jitter(ok)
+    val grade = l.grade()
 
     Cards(pad) {
-        card(null, full = true) {
-            val grade = when (l.mode) {
-                Mode.DOWN -> Grade.BAD
-                Mode.OK -> if (ok.size < 5) Grade.NONE else maxOf(Limits.ping(ping), Limits.jitter(jitter))
-                else -> Grade.NONE
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GradeIcon(grade, 40)
-                Column {
-                    Text(
-                        when (l.mode) {
-                            Mode.DOWN -> "Linja er nede"
-                            Mode.OK -> when (grade) { Grade.GOOD -> "Linja er god"; Grade.OK -> "Linja er litt treg"; Grade.BAD -> "Linja er treg"; Grade.NONE -> "Måler" }
-                            Mode.NO_LAN -> "Ikke på hjemmenettet"
-                            Mode.NOT_STARLINK -> if (l.dishMissing) "Fant ikke antennen" else "Leter etter antennen"
-                            Mode.STOPPED -> "Starter"
-                        },
-                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-                    )
+        card(null) {
+            when (l.mode) {
+                Mode.OK -> Dial(
+                    l.ping?.roundToInt()?.toString() ?: "...", "ms ping",
+                    when (grade) { Grade.GOOD -> "Linja er god"; Grade.OK -> "Linja er litt treg"; Grade.BAD -> "Linja er treg"; Grade.NONE -> "Linja er oppe" },
+                    sum?.takeIf { it.enough }?.let { "${T.uptime(it.uptimePct)} oppetid siste døgn" } ?: "Jitter ${T.num(l.jitter, "ms")}",
+                    (l.ping ?: 0f) / 100f, grade, l.pings.size,
+                )
+                Mode.DOWN -> {
+                    val since = l.outageSince ?: 0
+                    Dial(T.duration((l.pings.lastOrNull()?.first ?: since) - since), "uten nett", "Linja er nede", "Siden ${clock.at(since)}", 1f, Grade.BAD, l.pings.size)
+                    Text("Trolig årsak: ${l.outageCause?.title?.lowercase() ?: "ukjent"}", fontWeight = FontWeight.SemiBold)
+                    Note(l.outageCause?.advice.orEmpty())
+                }
+                else -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        GradeIcon(Grade.NONE, 36)
+                        Text(
+                            when (l.mode) {
+                                Mode.NO_LAN -> "Ikke på hjemmenettet"
+                                Mode.NOT_STARLINK -> if (l.dishMissing) "Fant ikke antennen" else "Leter etter antennen"
+                                else -> "Starter"
+                            },
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                        )
+                    }
                     Note(
-                        when (l.mode) {
-                            Mode.DOWN -> "Siden ${clock.at(l.outageSince ?: 0)}. Trolig årsak: ${l.outageCause?.title?.lowercase()}. ${l.outageCause?.advice.orEmpty()}"
-                            Mode.OK -> "Ping ${T.num(ping, "ms")}, jitter ${T.num(jitter, "ms")} de siste to minuttene."
-                            Mode.NO_LAN -> "Koble enheten til Wi-Fi hjemme. Mobilnettet måles ikke."
-                            Mode.NOT_STARLINK -> if (!l.dishMissing) "Tar noen sekunder." else "Ingen Starlink-antenne svarte på dette nettet, så ingenting lagres. Bruker du egen ruter, kan den stenge for 192.168.100.1."
-                            Mode.STOPPED -> ""
+                        when {
+                            l.mode == Mode.NO_LAN -> "Koble enheten til Wi-Fi hjemme. Mobilnettet måles ikke."
+                            l.dishMissing -> "Ingen Starlink-antenne svarte på dette nettet, så ingenting lagres. Bruker du egen ruter, kan den stenge for 192.168.100.1."
+                            else -> "Tar noen sekunder."
                         }
                     )
+                    if (l.mode == Mode.NOT_STARLINK && l.dishMissing) Action("Mål dette nettet likevel", primary = false) { m.settings.anyNetwork = true }
+                    if (!l.demo && (l.mode == Mode.NO_LAN || l.dishMissing)) Action("Prøv appen med demotall", primary = false) { m.setDemo(true) }
                 }
             }
-            if (l.mode == Mode.NOT_STARLINK && l.dishMissing) Action("Mål dette nettet likevel", primary = false) { m.settings.anyNetwork = true }
-            if (!l.demo && l.dish == null && (l.mode == Mode.NO_LAN || l.dishMissing && l.mode == Mode.NOT_STARLINK)) Action("Prøv appen med demotall", primary = false) { m.setDemo(true) }
         }
 
         card("Veien ut") {
             val down = l.mode == Mode.DOWN
-            if (l.lan?.rssi != null || l.demo) {
-                val rssi = l.lan?.rssi ?: -52
-                Fact("Wi-Fi", "$rssi dBm", Limits.high(rssi.toFloat(), -65f, -75f))
-            } else if (l.lan?.wifi == false) Fact("Kabel", "tilkoblet", Grade.GOOD)
-            Fact("Ruter", if (l.gwKnown) l.gwMs?.let { T.num(it, "ms") } ?: "svarer ikke" else "svarer ikke på måling", if (!l.gwKnown) Grade.NONE else if (l.gwMs == null) Grade.BAD else Limits.router(l.gwMs))
             val d = l.dish
-            Fact(
-                "Antenne til Starlink",
-                when { d == null -> "ikke lest"; !l.dishFresh -> "svarer ikke"; d.outage != null -> d.outage!!.text; else -> T.num(d.pingMs, "ms") },
-                when { d == null -> Grade.NONE; !l.dishFresh || d.outage != null -> Grade.BAD; else -> Limits.ping(d.pingMs) },
+            val rssi = l.lan?.rssi ?: if (l.demo) -52 else null
+            Path(
+                listOf(
+                    if (l.lan?.wifi == false) Hop(Icons.Outlined.Cable, "Kabel", "tilkoblet", Grade.GOOD)
+                    else Hop(Icons.Outlined.Wifi, "Wi-Fi", rssi?.let { "$it dBm" } ?: "ikke målt", Limits.high(rssi?.toFloat(), -65f, -75f)),
+                    Hop(
+                        Icons.Outlined.Router, "Ruter", if (!l.gwKnown) "ikke målt" else l.gwMs?.let { T.num(it, "ms") } ?: "svarer ikke",
+                        if (!l.gwKnown) Grade.NONE else if (l.gwMs == null) Grade.BAD else Limits.router(l.gwMs),
+                    ),
+                    Hop(
+                        Icons.Outlined.SatelliteAlt, "Antenne",
+                        when { d == null -> "ikke lest"; !l.dishFresh -> "svarer ikke"; d.outage != null -> d.outage!!.text; else -> T.num(d.pingMs, "ms") },
+                        when { d == null -> Grade.NONE; !l.dishFresh || d.outage != null -> Grade.BAD; else -> Limits.ping(d.pingMs) },
+                    ),
+                    Hop(Icons.Outlined.Public, "Internett", if (down) "svarer ikke" else T.num(l.net, "ms"), if (down) Grade.BAD else Limits.ping(l.net)),
+                )
             )
-            Fact("Internett", if (down) "svarer ikke" else T.num(l.net, "ms"), if (down) Grade.BAD else Limits.ping(l.net))
         }
 
         card("Ping akkurat nå") {
@@ -206,7 +219,7 @@ fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
             Action("Del bruddlogg til Excel", primary = false) { c.share("starlink-brudd.csv", "text/csv", T.csv(list)) }
         }
         items(list, key = { it.id }) { o ->
-            Column(Modifier.fillMaxWidth().background(LocalTokens.current.card, RoundedCornerShape(12.dp)).padding(14.dp)) {
+            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp)) {
                 Row {
                     Text(o.cause.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                     Text(T.duration(o.durationMs), fontWeight = FontWeight.SemiBold)
@@ -467,8 +480,10 @@ private fun Confirm(title: String, text: String, yes: String, close: () -> Unit,
     close, { TextButton({ close(); run() }) { Text(yes) } }, dismissButton = { TextButton(close) { Text("Avbryt") } }, title = { Text(title) }, text = { Text(text) },
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues) {
+fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> Unit) {
+    var look by remember { mutableStateOf(m.settings.look) }
     val st = m.settings
     var always by remember { mutableStateOf(st.alwaysOn) }
     var any by remember { mutableStateOf(st.anyNetwork) }
@@ -482,15 +497,17 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues) {
             Toggle("Fartstest natt, dag og kveld", "Regn med 0,6 til 1,5 GB per døgn.", auto) { auto = it; st.autoSpeed = it }
             Toggle("Mål også uten Starlink", "For å sammenligne med linja du har i dag. Slå av igjen når antennen er på plass.", any) { any = it; st.anyNetwork = it }
         }
+        card("Utseende") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Look.entries.forEach { FilterChip(look == it, { look = it; setLook(it) }, { Text(it.title) }) } }
+        }
         card("Rapport") {
             OutlinedTextField(name, { name = it.take(80); st.name = name }, Modifier.fillMaxWidth(), label = { Text("Navn på rapporten") }, singleLine = true)
         }
         card("Demo") { Toggle("Vis demotall", "Oppdiktede målinger i en egen database. De ekte tallene dine røres ikke.", l.demo) { m.setDemo(it) } }
         card("Personvern") {
-            Note("Målingene blir på enheten. Appen har ingen konto, ingen sporing og ingen egen server. Den kobler seg bare til antennen, ruteren, 1.1.1.1 og 8.8.8.8, og til Cloudflare når farten testes. Serienummer og posisjon leses ikke fra antennen.")
+            Note("Målingene blir på enheten. Appen har ingen konto, ingen sporing og ingen egen server. Den kobler seg bare til antennen, ruteren, 1.1.1.1 og 8.8.8.8, til Cloudflare når farten testes, og til GitHub for å se etter ny versjon. Serienummer og posisjon leses ikke fra antennen.")
             Action("Slett alle målinger", primary = false) { ask = true }
             if (ask) Confirm("Slette alle målinger?", "Brudd, statistikk og fartstester på denne enheten blir borte for godt.", "Slett", { ask = false }) { m.clearAll() }
         }
-        card("Om") { Note("Versjon 0.1.0. Uavhengig av SpaceX. Protokoll og grenseverdier bygger på Linjevakt av Alf Håvard Iversen (MIT-lisens).") }
     }
 }

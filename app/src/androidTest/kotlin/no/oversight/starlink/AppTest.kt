@@ -2,9 +2,12 @@ package no.oversight.starlink
 
 import android.os.Environment
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,7 +37,7 @@ class AppTest {
         dev.takeScreenshot(File(rule.activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "$name.png"))
     }
 
-    private fun open(tab: String) { rule.onAllNodesWithText(tab).onFirst().performClick() }
+    private fun open(tab: String) { rule.onAllNodes(hasText(tab) and isSelectable()).onFirst().performClick() }
     private fun signal(s: String) = android.util.Log.i("OversightTest", s)
     private fun until(what: String, seconds: Int = 60, f: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000
@@ -75,6 +78,27 @@ class AppTest {
         rule.runOnUiThread { monitor.setDemo(false) }
         until("ekte modus") { !monitor.live.value.demo }
         assertTrue("Demotall havnet i ekte database", monitor.db.speeds(0, Long.MAX_VALUE).isEmpty())
+    }
+
+    @Test fun d_infoMedVersjonOgOppdatering() {
+        rule.onAllNodes(hasContentDescription("Info", substring = true)).onFirst().performClick()
+        rule.onNodeWithText("© 2026 e-tech75").assertIsDisplayed()
+        rule.onNodeWithText(BuildConfig.VERSION_NAME).assertIsDisplayed()
+        if (Updater.state.value !is Update.Available) {
+            until("stille sjekk") { Updater.state.value !is Update.Checking }
+            rule.onNodeWithText("Se etter oppdatering").performClick()
+            until("svar fra GitHub") { Updater.state.value.let { it is Update.Latest || it is Update.Available || it is Update.Failed } }
+        }
+        android.util.Log.i("OversightTest", "Oppdatering: ${Updater.state.value}")
+        shot("info")
+    }
+
+    @Test fun e_nattmodus() {
+        rule.runOnUiThread { monitor.settings.look = Look.NIGHT; monitor.setDemo(true) }
+        rule.activityRule.scenario.recreate()
+        until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
+        shot("natt-naa")
+        rule.runOnUiThread { monitor.settings.look = Look.DAY; monitor.setDemo(false) }
     }
 
     @Test fun c_tjenestenMaalerUtenSkjerm() {

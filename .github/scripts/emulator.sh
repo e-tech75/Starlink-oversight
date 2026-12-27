@@ -41,6 +41,13 @@ sleep 25
 adb exec-out screencap -p > "bilder/$size/utgivelse.png"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
 adb logcat -d -s AndroidRuntime:E > "bilder/$size/krasj.txt"
+adb logcat -d -s OversightTest:I OversightUpdate:W | tail -20
 kill $watch 2>/dev/null
+# Bildene legges også i loggen, siden artifact-lageret ikke er tilgjengelig overalt.
+for f in bilder/"$size"/*.png; do
+  if command -v convert >/dev/null; then convert "$f" -resize 50% -quality 82 "$f.jpg"; else cp "$f" "$f.jpg"; fi
+  echo "::group::Skjermbilde $(basename "$f" .png)"; base64 -w0 "$f.jpg"; echo; echo "::endgroup::"
+  rm "$f.jpg"
+done
 grep -q "Linja er" ui.xml || { echo "Utgivelsen viste ikke linja"; exit 1; }
-grep -q "^OK (3 tests)" resultat.txt
+grep -q "^OK (5 tests)" resultat.txt

@@ -1,4 +1,3 @@
 <resources>
     <style name="Theme.Oversight" parent="android:Theme.Material.NoActionBar" />
-    <color name="icon_back">#0E1B33</color>
 </resources>

@@ -179,6 +179,12 @@ class CoreTest {
         assertEquals(5, Text.csv(oo).trim().lines().size)
     }
 
+    @Test fun `kjenner igjen nyere utgivelser`() {
+        assertTrue(Version.isNewer("v0.2.10", 9))
+        assertTrue(!Version.isNewer("v0.2.9", 9))
+        for (bad in listOf("", "0.2.10", "v0.2", "v0.2.10-beta", "v0.2.99999999999")) assertNull(Version.build(bad), bad)
+    }
+
     @Test fun `demotallene er brukbare`() {
         val d = DemoDish.seed(now)
         val s = Summary.of(now - 7 * 86_400_000L, now, d.minutes, d.outages, d.speeds)

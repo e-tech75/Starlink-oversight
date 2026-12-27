@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -119,11 +120,27 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
                 if (prev == null || p.t - prev.t > maxGapMs) path.moveTo(x(p.t), y(v)) else path.lineTo(x(p.t), y(v))
                 prev = p
             }
+            // Svak flate under linja, uten å fylle hull i målingen.
+            var run = ArrayList<Pt>()
+            fun wash() {
+                if (run.size > 1) drawPath(Path().apply {
+                    moveTo(x(run.first().t), bottom)
+                    run.forEach { lineTo(x(it.t), y(it.v!!)) }
+                    lineTo(x(run.last().t), bottom)
+                    close()
+                }, Brush.verticalGradient(listOf(c.series.copy(alpha = 0.22f), c.series.copy(alpha = 0f)), head, bottom))
+                run = ArrayList()
+            }
+            for (p in points) {
+                if (p.v == null || run.isNotEmpty() && p.t - run.last().t > maxGapMs) wash()
+                if (p.v != null) run += p
+            }
+            wash()
             drawPath(path, c.series, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             picked?.let {
                 val o = Offset(x(it.t), y(it.v!!))
                 drawLine(c.ink2, Offset(o.x, head), Offset(o.x, bottom), 1.dp.toPx())
-                drawCircle(c.card, 6.dp.toPx(), o)
+                drawCircle(c.solid, 6.dp.toPx(), o)
                 drawCircle(c.series, 4.dp.toPx(), o)
             }
         }

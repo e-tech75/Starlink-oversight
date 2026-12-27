@@ -51,3 +51,60 @@ jobs:
           path: |
             bilder
             resultat.txt
+
+  release:
+    # Bare main publiserer. Repoet er offentlig, så appen finner nye versjoner under Releases uten innlogging.
+    needs: emulator
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      # Fingeravtrykket til signeringsnøkkelen. En APK med annen nøkkel kan ikke oppdatere appen og skal aldri ut.
+      CERT: 2426b6fca5f29579cc1a2c84e3b2cac59adcd3874e30a8cd3d302a8c4074a278
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Er appen endret?
+        id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          kode=ja
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git diff --name-only "$BEFORE" "$GITHUB_SHA" | grep -qE '^(app/|core/|gradle/|gradle\.properties$|[^/]*\.gradle\.kts$|\.github/)' || kode=nei
+          fi
+          echo "kode=$kode" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.diff.outputs.kode == 'ja'
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.diff.outputs.kode == 'ja'
+        with: { gradle-version: "8.14.3" }
+      - name: Bygg signert APK
+        if: steps.diff.outputs.kode == 'ja'
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_B64" ] || [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::Legg inn SIGNING_KEYSTORE_B64 og SIGNING_PASSWORD under Settings, Secrets and variables, Actions"; exit 1
+          fi
+          printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/app.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=oversight\n' "$RUNNER_TEMP/app.jks" "$SIGNING_PASSWORD" > keystore.properties
+          gradle :app:assembleRelease
+          rm keystore.properties "$RUNNER_TEMP/app.jks"
+          mkdir out && cp app/build/outputs/apk/release/app-release.apk "out/Starlink-Oversight-0.2.$VERSION_CODE.apk"
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs out/*.apk | tee cert.txt
+          grep -q "$CERT" cert.txt || { echo "::error::APK-en er signert med feil nøkkel"; exit 1; }
+      - name: Publiser
+        if: steps.diff.outputs.kode == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          printf '%s\n' "$MSG" | awk '/^Merge pull request #[0-9]+ from / { next } /^(Co-Authored-By|Claude-Session|Signed-off-by):/ { next } /[^[:space:]]/' > notes.md
+          [ -s notes.md ] || echo "Ny versjon" > notes.md
+          gh release create "v0.2.$VERSION_CODE" out/*.apk --target "$GITHUB_SHA" --title "Starlink Oversight 0.2.$VERSION_CODE" --notes-file notes.md

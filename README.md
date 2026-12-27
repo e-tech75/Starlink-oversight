@@ -4,7 +4,8 @@ Android-app for telefon og nettbrett som måler Starlink-linja, viser hvor feile
 
 ## Installer
 
-Last ned [Starlink-Oversight-0.1.0.apk](release/Starlink-Oversight-0.1.0.apk) på enheten, åpne fila, og tillat installasjon når Android spør.
+Last ned nyeste APK under [Releases](../../releases/latest), åpne fila på enheten, og tillat installasjon når Android spør.
+Etter det oppdaterer du fra info-knappen i appen.
 Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mot en ekte antenne ennå.
 
 ## Funksjoner
@@ -16,7 +17,7 @@ Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mo
 - **Test:** 1, 3 eller 7 døgn med samlet vurdering og rapport.
 - **Demo:** prøv alt uten antenne.
 
-Antennen blir bare lest. Målingene blir på enheten.
+Antennen blir bare lest. Målingene blir på enheten. Appen spør GitHub om ny versjon, høyst to ganger i døgnet.
 
 ## Slik måles det
 
@@ -36,4 +37,6 @@ gradle :app:assembleRelease
 Med en `keystore.properties` i rotmappa (`storeFile`, `storePassword`, `keyAlias`) signeres appen med egen nøkkel.
 Oppdateringer må signeres med samme nøkkel. Nøkkelen skal aldri legges i repoet.
 
-Se [NOTICE.md](NOTICE.md) for tredjepartslisenser.
+Merge til `main` tester, signerer og publiserer `v0.2.<byggenummer>` under Releases.
+
+© 2026 e-tech75. Se [NOTICE.md](NOTICE.md) for tredjepartslisenser.
