@@ -16,5 +16,7 @@ ett offentlig repo for både kode og releases.
 1. Jobb på branch `claude/<tema>`, push, la CI teste.
 2. PR med kort norsk tittel. Tittelen blir release-notatet.
 3. Eieren merger. Bare `main` publiserer.
+4. Skriv aldri `[skip ci]` i en commit. Ved squash havner alle meldingene i merge-commiten, og da stopper releasen.
+   Uteblir en release, kan den startes for hånd: Actions, Android, Run workflow på `main`.
 
 Svar og brukerrettet tekst på norsk.

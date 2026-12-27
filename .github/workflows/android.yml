@@ -55,7 +55,7 @@ jobs:
   release:
     # Bare main publiserer. Repoet er offentlig, så appen finner nye versjoner under Releases uten innlogging.
     needs: emulator
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -105,6 +105,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MSG: ${{ github.event.head_commit.message }}
         run: |
-          printf '%s\n' "$MSG" | awk '/^Merge pull request #[0-9]+ from / { next } /^(Co-Authored-By|Claude-Session|Signed-off-by):/ { next } /[^[:space:]]/' > notes.md
+          # PR-tittelen er første linje etter squash, og første linje etter «Merge pull request» ellers.
+          printf '%s\n' "$MSG" | awk '/^Merge pull request #[0-9]+ from / { next } /[^[:space:]]/ { sub(/ \(#[0-9]+\)$/, ""); print; exit }' > notes.md
           [ -s notes.md ] || echo "Ny versjon" > notes.md
           gh release create "v0.2.$VERSION_CODE" out/*.apk --target "$GITHUB_SHA" --title "Starlink Oversight 0.2.$VERSION_CODE" --notes-file notes.md
