@@ -39,7 +39,7 @@ class AppTest {
     private fun until(what: String, seconds: Int = 60, f: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000
         while (!f()) {
-            assertTrue("Ventet for lenge på: $what. ${monitor.live.value.copy(map = null, pings = emptyList())}", System.currentTimeMillis() < end)
+            assertTrue("Ventet for lenge på: $what. ${monitor.live.value.copy(map = null, pings = monitor.live.value.pings.takeLast(4))}", System.currentTimeMillis() < end)
             Thread.sleep(300)
         }
     }

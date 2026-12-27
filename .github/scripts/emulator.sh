@@ -7,6 +7,17 @@ if [ "$size" = nettbrett ]; then adb shell wm size 2560x1600; adb shell wm densi
 adb shell settings put global window_animation_scale 0
 adb logcat -c
 targets="1.1.1.1 8.8.8.8"
+
+# Sjekk nettet i emulatoren uten appen først, så en død emulator ikke ser ut som en feil i appen.
+nett() { adb shell "toybox nc -z -w 2 $1 $2 && echo NAADD" 2>/dev/null | grep -q NAADD; }
+klart=nei
+for i in $(seq 30); do
+  if nett 192.168.100.1 9200 && nett 1.1.1.1 443; then klart=ja; break; fi
+  if [ "$i" = 15 ]; then echo "Nettet i emulatoren er dødt, slår Wi-Fi av og på"; adb shell svc wifi disable; sleep 3; adb shell svc wifi enable; fi
+  sleep 2
+done
+echo "Nett i emulatoren: $klart (forsøk $i). Antennen fra verten: $(nc -z -w 2 192.168.100.1 9200 && echo svarer || echo svarer ikke)"
+if [ "$klart" = nei ]; then adb shell ip addr; adb shell ip route; echo "Emulatoren har ikke nett"; exit 3; fi
 (
   adb logcat -s OversightTest:I | while read -r line; do
     case "$line" in
