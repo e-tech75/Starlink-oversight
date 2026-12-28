@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Network
 import androidx.core.content.edit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -74,6 +75,8 @@ data class Live(
     /** Tjenesten går, så målingen fortsetter når appen lukkes. */
     val service: Boolean = false,
     val lan: Lan? = null,
+    /** Enheten er på Wi-Fi, men Android lar ikke appen bruke det direkte. Som regel er det en VPN. */
+    val blocked: Boolean = false,
     val pings: List<Pair<Long, Float?>> = emptyList(),
     val gwMs: Float? = null,
     val gwKnown: Boolean = false,
@@ -193,7 +196,9 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         while (isActive) {
             val began = System.nanoTime()
             val now = System.currentTimeMillis()
-            val lan = if (demo) null else watcher.lan.value
+            val found = if (demo) null else watcher.lan.value
+            val lan = found?.takeIf { withContext(Dispatchers.IO) { Probe.allowed(it.net) } }
+            _live.update { it.copy(blocked = found != null && lan == null) }
             if (!demo && lan?.net != net) {
                 net = lan?.net
                 _live.update { it.copy(gwKnown = false, dishKnown = false, dishFresh = false, dishMissing = false, dish = null, gwMs = null) }
@@ -338,7 +343,8 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                 withContext(single) { store.add(r) }
             }
             changed()
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
             _live.update { it.copy(speedError = "Testen ble ikke fullført: ${e.message ?: "ukjent feil"}") }
         } finally {
             speedBusy = false
