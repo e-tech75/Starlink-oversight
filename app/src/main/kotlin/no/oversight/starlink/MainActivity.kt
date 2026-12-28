@@ -267,7 +267,7 @@ private fun InfoDialog(u: Update, close: () -> Unit) {
                     }
                 }
                 HorizontalDivider()
-                Note("Uavhengig av SpaceX. Protokoll og grenseverdier bygger på Linjevakt, © 2026 Alf Håvard Iversen, MIT-lisens.")
+                Note("Uavhengig av SpaceX.")
             }
         },
     )

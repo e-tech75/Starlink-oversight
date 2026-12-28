@@ -50,6 +50,14 @@ android {
     }
 }
 
+// Lisensen til tredjepart skal følge med hver kopi av appen. Den legges i APK-en som assets/NOTICE.md.
+val notice = tasks.register<Sync>("notice") {
+    from(rootProject.file("NOTICE.md"))
+    into(layout.buildDirectory.dir("generated/notice"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/notice"))
+tasks.named("preBuild") { dependsOn(notice) }
+
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 
 dependencies {
