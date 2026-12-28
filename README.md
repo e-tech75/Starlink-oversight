@@ -39,4 +39,8 @@ Oppdateringer må signeres med samme nøkkel. Nøkkelen skal aldri legges i repo
 
 Merge til `main` tester, signerer og publiserer `v0.2.<byggenummer>` under Releases.
 
-© 2026 e-tech75. Se [NOTICE.md](NOTICE.md) for tredjepartslisenser.
+## Rettigheter
+
+© 2026 e-tech75. Alle rettigheter forbeholdt.
+
+Deler av koden bygger på et prosjekt med MIT-lisens. Den lisensen gjelder fortsatt for de delene, se [NOTICE.md](NOTICE.md).
