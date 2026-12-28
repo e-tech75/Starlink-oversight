@@ -100,7 +100,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                         GradeIcon(Grade.NONE, 36)
                         Text(
                             when (l.mode) {
-                                Mode.NO_LAN -> "Ikke på hjemmenettet"
+                                Mode.NO_LAN -> if (l.blocked) "Får ikke målt på dette nettet" else "Ikke på hjemmenettet"
                                 Mode.NOT_STARLINK -> if (l.dishMissing) "Fant ikke antennen" else "Leter etter antennen"
                                 else -> "Starter"
                             },
@@ -109,6 +109,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                     }
                     Note(
                         when {
+                            l.blocked -> "Android lar ikke appen bruke Wi-Fi direkte. Som regel er en VPN eller reklameblokkering på. Slå den av, eller gi Starlink Oversight unntak i den."
                             l.mode == Mode.NO_LAN -> "Koble enheten til Wi-Fi hjemme. Mobilnettet måles ikke."
                             l.dishMissing -> "Ingen Starlink-antenne svarte på dette nettet, så ingenting lagres. Bruker du egen ruter, kan den stenge for 192.168.100.1."
                             else -> "Tar noen sekunder."

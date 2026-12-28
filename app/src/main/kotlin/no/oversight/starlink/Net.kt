@@ -21,6 +21,7 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -68,9 +69,12 @@ object Probe {
     val targets = listOf("1.1.1.1", "8.8.8.8")
 
     fun connect(net: Network, host: String, port: Int): Float? {
-        val s = net.socketFactory.createSocket()
-        val t = System.nanoTime()
+        var s: Socket? = null
+        var t = System.nanoTime()
         return try {
+            // Allerede her kan Android si nei, for eksempel når nettet nettopp forsvant eller en VPN stenger for det.
+            s = net.socketFactory.createSocket()
+            t = System.nanoTime()
             s.tcpNoDelay = true
             s.connect(InetSocketAddress(host, port), TIMEOUT)
             (System.nanoTime() - t) / 1e6f
@@ -80,9 +84,12 @@ object Probe {
         } catch (_: IOException) {
             null
         } finally {
-            runCatching { s.close() }
+            runCatching { s?.close() }
         }
     }
+
+    /** Om appen får bruke hjemmenettet direkte. Et nei betyr ikke at linja er nede. */
+    fun allowed(net: Network) = try { net.socketFactory.createSocket().close(); true } catch (_: IOException) { false }
 
     fun gateway(net: Network, host: String): Float? = connect(net, host, 53) ?: connect(net, host, 80)
 }

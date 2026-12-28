@@ -111,6 +111,13 @@ class AppTest {
         rule.runOnUiThread { monitor.settings.look = Look.NIGHT; monitor.setDemo(false) }
     }
 
+    @Test fun f_nettSomIkkeKanBrukesStopperIkkeAppen() {
+        val gone = android.net.Network.fromNetworkHandle(65_000L shl 32 or 0xcafed00dL)
+        assertEquals(null, Probe.connect(gone, "1.1.1.1", 443))
+        assertEquals(null, Probe.gateway(gone, "192.168.1.1"))
+        assertEquals(false, Probe.allowed(gone))
+    }
+
     @Test fun c_tjenestenMaalerUtenSkjerm() {
         rule.runOnUiThread { MonitorService.set(rule.activity, true) }
         until("antennen") { monitor.live.value.dishFresh }

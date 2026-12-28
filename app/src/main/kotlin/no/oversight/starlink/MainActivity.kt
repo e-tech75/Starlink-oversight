@@ -102,8 +102,16 @@ import no.oversight.starlink.core.Grade
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private var crash: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        crash = Crash.last(this)
+        crash?.let { text ->
+            edgeToEdge(true)
+            setContent { Theme(Look.NIGHT) { CrashScreen(text) { Crash.clear(this); recreate() } } }
+            return
+        }
         edgeToEdge(night(monitor.settings.look, resources.configuration.isNightModeActive()))
         setContent {
             var look by remember { mutableStateOf(monitor.settings.look) }
@@ -113,13 +121,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (crash != null) return
         monitor.setVisible(true)
         Updater.checkQuietly()
         if (monitor.settings.alwaysOn) MonitorService.set(this, true)
     }
 
     override fun onStop() {
-        monitor.setVisible(false)
+        if (crash == null) monitor.setVisible(false)
         super.onStop()
     }
 }

@@ -30,12 +30,11 @@ import no.oversight.starlink.core.Text
 import kotlin.math.roundToInt
 
 class OversightApp : Application() {
-    lateinit var monitor: Monitor
-        private set
+    val monitor by lazy { Monitor(this, Settings(this), LanWatcher(this), Alerts(this)) }
 
     override fun onCreate() {
         super.onCreate()
-        monitor = Monitor(this, Settings(this), LanWatcher(this), Alerts(this))
+        Crash.install(this)
     }
 }
 
