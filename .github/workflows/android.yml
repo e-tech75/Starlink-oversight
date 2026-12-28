@@ -18,10 +18,10 @@ jobs:
           - { size: telefon, api: 35 }
           - { size: nettbrett, api: 35 }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with: { gradle-version: "8.14.3" }
       - name: Test og bygg
         run: gradle :core:test :core:testClasses :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
@@ -35,7 +35,7 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api }}
           target: google_apis
@@ -44,7 +44,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: .github/scripts/emulator.sh ${{ matrix.size }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: bilder-${{ matrix.size }}
@@ -64,7 +64,7 @@ jobs:
       # Fingeravtrykket til signeringsnøkkelen. En APK med annen nøkkel kan ikke oppdatere appen og skal aldri ut.
       CERT: 2426b6fca5f29579cc1a2c84e3b2cac59adcd3874e30a8cd3d302a8c4074a278
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { fetch-depth: 0 }
       - name: Er appen endret?
         id: diff
@@ -76,10 +76,10 @@ jobs:
             git diff --name-only "$BEFORE" "$GITHUB_SHA" | grep -qE '^(app/|core/|gradle/|gradle\.properties$|[^/]*\.gradle\.kts$|\.github/)' || kode=nei
           fi
           echo "kode=$kode" | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         if: steps.diff.outputs.kode == 'ja'
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         if: steps.diff.outputs.kode == 'ja'
         with: { gradle-version: "8.14.3" }
       - name: Bygg signert APK
