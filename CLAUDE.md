@@ -11,6 +11,7 @@ ett offentlig repo for både kode og releases.
 - `core/` er ren Kotlin med protokoll, målemotor og vurdering. `:core:fakeDish` er antennen CI tester mot.
 - Emulatortesten kjører på telefon og nettbrett. Skjermbildene ligger som base64 i jobbloggen.
 - Serienummer og posisjon leses bevisst ikke fra antennen.
+- Actions i workflowen er låst til commit, med versjonen som kommentar. Behold det når de oppdateres: release-jobben har nøkkelen.
 
 ## Arbeidsflyt
 1. Jobb på branch `claude/<tema>`, push, la CI teste.
