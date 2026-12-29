@@ -34,7 +34,7 @@ class CoreTest {
     @Test fun `leser status`() {
         val s = assertNotNull(DishParser.status(statusBytes()))
         assertEquals("rev4_prod3", s.hardware)
-        assertEquals("programvareoppdatering", s.bootReason)
+        assertEquals("programvareoppdatering" en "software update", s.bootReason)
         assertEquals(120f, s.downMbps)
         assertEquals(1.3f, s.obstructedPct, 0.001f)
         assertEquals(DishReason.OBSTRUCTED, s.outage)
@@ -177,6 +177,35 @@ class CoreTest {
         assertEquals(Grade.NONE, Summary.of(t0, t0 + 1, emptyList(), emptyList(), emptyList()).verdict(null))
         assertEquals("99,99 %", Text.uptime(99.996f))
         assertEquals(5, Text.csv(oo).trim().lines().size)
+        assertTrue("60,0;Hindring i sikten;" in Text.csv(oo, ZoneOffset.UTC, comma = true))
+        assertTrue("60.0,Hindring i sikten," in Text.csv(oo, ZoneOffset.UTC, comma = false))
+    }
+
+    private fun <T> english(f: () -> T): T { Lang.english = true; try { return f() } finally { Lang.english = false } }
+
+    @Test fun `alt i kjernen finnes på engelsk`() {
+        fun all() = Cause.entries.flatMap { listOf(it.title, it.advice) } + DishReason.entries.map { it.text } +
+            DishAlert.entries.flatMap { listOf(it.title, it.advice) } + Grade.entries.map { it.label }
+        val no = all()
+        val en = english { all() }
+        for ((a, b) in no.zip(en)) { assertTrue(a != b, a); assertTrue(b.none { it in "æøåÆØÅ" }, b) }
+        // Feltene i CSV-fila skilles med komma eller semikolon.
+        for (t in no + en) if (t in DishReason.entries.map { it.text } || t in Cause.entries.map { it.title }) assertTrue(',' !in t && ';' !in t, t)
+        val d = DemoDish.seed(now)
+        val s = Summary.of(now - 7 * 86_400_000L, now, d.minutes, d.outages, d.speeds)
+        val txt = english { Text.report(s, DemoDish().status(), "", ZoneOffset.UTC) + Text.csv(d.outages) }
+        assertTrue(txt.none { it in "æøåÆØÅ" }, txt)
+        assertTrue("Uptime: 99." in txt && "Verdict: Good" in txt, txt)
+    }
+
+    @Test fun `lagret tekst følger språket`() {
+        val o = Outage(t0, t0 + 1, Cause.OBSTRUCTED, "sikten er hindret") // slik 0.2.16 lagret det
+        assertEquals("the view is obstructed", english { DishReason.show(o.detail) })
+        assertEquals("", DishReason.show(""))
+        assertTrue(Regex("""\d+ [A-Z][a-z]+ \d\d:\d\d:\d\d""").matches(english { Text.stamp(t0) }))
+        val w = "Over: treg kabel" en "Cleared: slow cable"
+        assertEquals(w, Words.unpack(w.pack()))
+        assertEquals("gammel hendelse", english { Words.unpack("gammel hendelse").text })
     }
 
     @Test fun `kjenner igjen nyere utgivelser`() {

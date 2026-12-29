@@ -1,9 +1,13 @@
 package no.oversight.starlink
 
 import android.os.Environment
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.isSelectable
@@ -11,11 +15,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +33,14 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class AppTest {
+    companion object {
+        /** Emulatoren står på engelsk. Testene leser norsk, unntatt den som prøver språkvalget. */
+        @BeforeClass @JvmStatic fun norsk() { Settings(InstrumentationRegistry.getInstrumentation().targetContext).english = false }
+    }
+
+    /** Så en feil i språktesten ikke velter de andre. */
+    @After fun tilbakeTilNorsk() { Settings(ins.targetContext).english = false }
+
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val dev = UiDevice.getInstance(ins)
@@ -96,9 +112,7 @@ class AppTest {
 
     @Test fun e_innstillingerOgUtseende() {
         rule.runOnUiThread { monitor.setDemo(true) }
-        // På telefon er innstillingene et tannhjul, på nettbrett et punkt i menyen.
-        val gear = rule.onAllNodes(hasContentDescription("Innstillinger"))
-        if (gear.fetchSemanticsNodes().isNotEmpty()) gear.onFirst().performClick() else open("Innstillinger")
+        openSettings("Innstillinger")
         shot("innstillinger")
         rule.onNodeWithText("Lys").performScrollTo().performClick()
         shot("lys-innstillinger")
@@ -109,6 +123,39 @@ class AppTest {
         shot("lys-omstart")
         assertEquals(Look.DAY, monitor.settings.look)
         rule.runOnUiThread { monitor.settings.look = Look.NIGHT; monitor.setDemo(false) }
+    }
+
+    private fun openSettings(name: String) {
+        // På telefon er innstillingene et tannhjul, på nettbrett et punkt i menyen.
+        val gear = rule.onAllNodes(hasContentDescription(name))
+        if (gear.fetchSemanticsNodes().isNotEmpty()) gear.onFirst().performClick() else open(name)
+    }
+
+    private fun texts() = rule.onAllNodes(SemanticsMatcher("alt") { true }, useUnmergedTree = true).fetchSemanticsNodes().flatMap { n ->
+        n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+    }
+
+    @Test fun g_engelsk() {
+        rule.runOnUiThread { monitor.setDemo(true) }
+        until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
+        openSettings("Innstillinger")
+        rule.onNodeWithText("EN  English").performClick()
+        rule.waitUntilAtLeastOneExists(hasText("Measure 24/7"), 5_000)
+        assertTrue("Valget ble ikke lagret", Settings(ins.targetContext).english)
+        shot("en-settings")
+        val seen = LinkedHashSet<String>(texts())
+        for (t in listOf("Now", "Outages", "Dish", "Stats", "Test")) {
+            open(t); shot("en-$t")
+            repeat(6) { seen += texts(); rule.onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput { swipeUp() }; rule.waitForIdle() }
+            seen += texts()
+        }
+        assertTrue("Leste for lite: ${seen.size}", seen.size > 100)
+        val words = Regex("[æøåÆØÅ]|\\b(og|ikke|er|av|på|til|Ingen|Siste|Brudd|Antenne|Ruter|Linja|Oppetid|Pakketap|Fart|Ned|Opp|Trykk|Dra|dager|antennen|Del)\\b")
+        assertEquals(emptyList<String>(), seen.filter { it != "Språk / Language" && words.containsMatchIn(it) })
+        openSettings("Settings")
+        rule.onNodeWithText("NO  Norsk").performScrollTo().performClick()
+        rule.waitUntilAtLeastOneExists(hasText("Mål hele døgnet"), 5_000)
+        rule.runOnUiThread { monitor.setDemo(false) }
     }
 
     @Test fun f_nettSomIkkeKanBrukesStopperIkkeAppen() {

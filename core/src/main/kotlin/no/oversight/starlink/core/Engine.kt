@@ -129,7 +129,7 @@ class Engine(private val sink: EngineSink) {
     private fun closeOutage(end: Long) {
         if (declared && end > failSince) {
             val r = reason?.takeIf { it != DishReason.UNKNOWN }
-            sink.onOutageEnd(Outage(failSince, end, cause(), r?.text.orEmpty()))
+            sink.onOutageEnd(Outage(failSince, end, cause(), r?.key.orEmpty()))
         }
         failSince = 0
         declared = false
@@ -159,7 +159,7 @@ class Engine(private val sink: EngineSink) {
         fun refine(o: Outage, dish: List<DishOutage>): Outage? {
             if (o.fromDish || o.cause == Cause.WIFI || o.detail.isNotEmpty()) return null
             val d = dish.filter { it.reason != DishReason.UNKNOWN && o.overlaps(it.startMs, it.endMs) }.maxByOrNull { it.durationMs } ?: return null
-            return o.copy(cause = d.reason.cause, detail = d.reason.text)
+            return o.copy(cause = d.reason.cause, detail = d.reason.key)
         }
     }
 }

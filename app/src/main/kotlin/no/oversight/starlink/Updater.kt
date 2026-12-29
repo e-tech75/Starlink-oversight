@@ -17,6 +17,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import no.oversight.starlink.core.Version
+import no.oversight.starlink.core.Words
+import no.oversight.starlink.core.en
+import no.oversight.starlink.core.tr
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONException
@@ -30,7 +33,7 @@ sealed interface Update {
     data object Latest : Update
     data class Available(val name: String, val url: String, val notes: String) : Update
     data class Downloading(val part: Float) : Update
-    data class Failed(val text: String) : Update
+    data class Failed(val words: Words) : Update
 }
 
 /** Oppdaterer appen fra Releases i det offentlige repoet. Android avviser filer signert med en annen nøkkel. */
@@ -55,10 +58,10 @@ object Updater {
                 (try { latest() } catch (e: IOException) { Log.w(TAG, "API svarte ikke: ${e.message}"); latestFromPage() }).also { checkedAt = System.currentTimeMillis() }
             } catch (e: IOException) {
                 Log.w(TAG, "Sjekk feilet", e)
-                if (quiet) Update.Idle else Update.Failed("Fikk ikke kontakt med GitHub. Prøv igjen senere.")
+                if (quiet) Update.Idle else Update.Failed("Fikk ikke kontakt med GitHub. Prøv igjen senere." en "Could not reach GitHub. Try again later.")
             } catch (e: JSONException) {
                 Log.w(TAG, "Uventet svar", e)
-                if (quiet) Update.Idle else Update.Failed("GitHub ga et uventet svar. Prøv igjen senere.")
+                if (quiet) Update.Idle else Update.Failed("GitHub ga et uventet svar. Prøv igjen senere." en "GitHub gave an unexpected reply. Try again later.")
             }
         }
     }
@@ -74,7 +77,7 @@ object Updater {
             val a = j.getJSONArray("assets")
             val url = (0 until a.length()).map { a.getJSONObject(it).optString("browser_download_url") }
                 .firstOrNull { it.startsWith("https://github.com/$REPO/releases/download/") && it.endsWith(".apk") }
-                ?: return Update.Failed("Versjon ${tag.drop(1)} finnes, men mangler installasjonsfil.")
+                ?: return Update.Failed("Versjon ${tag.drop(1)} finnes, men mangler installasjonsfil." en "Version ${tag.drop(1)} exists, but has no install file.")
             return Update.Available(tag.drop(1), url, j.optString("body").trim().take(500))
         }
     }
@@ -99,7 +102,7 @@ object Updater {
         val app = c.applicationContext
         if (!app.packageManager.canRequestPackageInstalls()) { // brukeren må tillate dette én gang
             c.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${c.packageName}".toUri()))
-            Toast.makeText(app, "Slå på tillatelsen, gå tilbake og trykk Oppdater igjen", Toast.LENGTH_LONG).show()
+            Toast.makeText(app, tr("Slå på tillatelsen, gå tilbake og trykk Oppdater igjen", "Turn on the permission, go back and tap Update again"), Toast.LENGTH_LONG).show()
             return
         }
         state.value = Update.Downloading(0f)
@@ -108,7 +111,7 @@ object Updater {
                 download(app, u.url)
             } catch (e: IOException) {
                 Log.w(TAG, "Nedlasting feilet", e)
-                state.value = Update.Failed("Nedlastingen ble avbrutt. Prøv igjen.")
+                state.value = Update.Failed("Nedlastingen ble avbrutt. Prøv igjen." en "The download was interrupted. Try again.")
                 return@launch
             }
             state.value = u // knappen virker igjen hvis brukeren avbryter
@@ -165,7 +168,7 @@ object Updater {
         val uri = FileProvider.getUriForFile(c, "no.oversight.starlink.files", file(c))
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { c.startActivity(i) }.onFailure { state.value = Update.Failed("Fant ingen installasjonsskjerm på enheten.") }
+        runCatching { c.startActivity(i) }.onFailure { state.value = Update.Failed("Fant ingen installasjonsskjerm på enheten." en "No installer screen was found on this device.") }
     }
 }
 
@@ -180,7 +183,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                Updater.state.value = Update.Failed("Den nye versjonen har en annen signatur. Appen må avinstalleres og installeres på nytt.")
+                Updater.state.value = Update.Failed("Den nye versjonen har en annen signatur. Appen må avinstalleres og installeres på nytt." en "The new version has a different signature. Uninstall the app and install it again.")
             PackageInstaller.STATUS_FAILURE_ABORTED -> if (!msg.contains("user", ignoreCase = true)) Updater.openSystemInstaller(c)
             else -> Updater.openSystemInstaller(c)
         }

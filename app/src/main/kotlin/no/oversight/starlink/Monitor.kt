@@ -28,6 +28,7 @@ import no.oversight.starlink.core.DishStatus
 import no.oversight.starlink.core.Engine
 import no.oversight.starlink.core.EngineSink
 import no.oversight.starlink.core.Grade
+import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.Limits
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.ObstructionMap
@@ -39,6 +40,11 @@ import no.oversight.starlink.core.Text
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.Locale
+import no.oversight.starlink.core.Words
+import no.oversight.starlink.core.en
+import no.oversight.starlink.core.mid
+import no.oversight.starlink.core.tr
 
 class Settings(context: Context) {
     val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -51,6 +57,10 @@ class Settings(context: Context) {
     var look: Look
         get() = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.NIGHT
         set(v) = prefs.edit { putString("look", v.name) }
+    /** Følger språket på enheten til brukeren velger selv. */
+    var english: Boolean
+        get() = when (prefs.getString("lang", null)) { "en" -> true; "no" -> false; else -> Locale.getDefault().language !in setOf("nb", "nn", "no") }
+        set(v) { prefs.edit { putString("lang", if (v) "en" else "no") }; Lang.english = v }
     var name: String
         get() = prefs.getString("name", "").orEmpty()
         set(v) = prefs.edit { putString("name", v) }
@@ -144,6 +154,8 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         old?.cancel()
         if (visible || service) job = scope.launch { old?.join(); run() }
     }
+
+    fun setEnglish(on: Boolean) { settings.english = on; alerts.channels(); _live.update { it.copy(speedError = null) } }
 
     fun setDemo(on: Boolean) {
         scope.launch {
@@ -299,25 +311,25 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     /** Logger endringer på antennen, og varsler om dem som betyr noe. */
     private fun compare(a: DishStatus?, b: DishStatus, store: Db) {
-        fun log(title: String, text: String, notify: Boolean) {
+        fun log(title: Words, text: Words, notify: Boolean) {
             store.add(Event(System.currentTimeMillis(), title, text))
-            if (notify) alerts.event(title, text)
+            if (notify) alerts.event(title.text, text.text)
             changed()
         }
         val p = settings.prefs
         val sw = p.getString("sw", null)
         if (b.software.isNotEmpty() && b.software != sw) {
-            if (sw != null) log("Ny programvare i antennen", "Fra $sw til ${b.software}. Følg med på ping og fart de neste dagene.", false)
+            if (sw != null) log("Ny programvare i antennen" en "New dish software", "Fra $sw til ${b.software}. Følg med på ping og fart de neste dagene." en "From $sw to ${b.software}. Keep an eye on ping and speed over the next few days.", false)
             p.edit { putString("sw", b.software) }
         }
         val boots = p.getInt("boots", -1)
         if (b.bootCount != null && b.bootCount != boots) {
-            if (boots >= 0) log("Antennen startet på nytt", "Årsak: ${b.bootReason ?: "ikke oppgitt av antennen"}.", true)
+            if (boots >= 0) log("Antennen startet på nytt" en "Dish restarted", "Årsak: ${b.bootReason?.no ?: "ikke oppgitt av antennen"}." en "Cause: ${b.bootReason?.en ?: "not given by the dish"}.", true)
             p.edit { putInt("boots", b.bootCount!!) }
         }
-        for (n in b.alerts - a?.alerts.orEmpty().toSet()) log(n.title, n.advice, n.serious)
-        if (a != null) for (n in a.alerts - b.alerts.toSet()) log("Over: ${n.title.lowercase()}", "Antennen melder ikke lenger dette.", false)
-        if (b.blocked != null && b.blocked != a?.blocked) log("Starlink har sperret linja", "Årsak: ${b.blocked}. Se abonnementet i Starlink-appen.", true)
+        for (n in b.alerts - a?.alerts.orEmpty().toSet()) log(n.names, n.help, n.serious)
+        if (a != null) for (n in a.alerts - b.alerts.toSet()) log("Over: ${n.names.no.mid()}" en "Cleared: ${n.names.en.mid()}", "Antennen melder ikke lenger dette." en "The dish no longer reports this.", false)
+        b.blocked?.takeIf { it != a?.blocked }?.let { log("Starlink har sperret linja" en "Starlink has blocked the line", "Årsak: ${it.no}. Se abonnementet i Starlink-appen." en "Cause: ${it.en}. Check the subscription in the Starlink app.", true) }
     }
 
     // ---------- fartstest ----------
@@ -327,16 +339,16 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     private suspend fun speed(store: Db) {
         if (speedBusy) return
         speedBusy = true
-        _live.update { it.copy(speedPhase = "Starter", speedNow = 0f, speedError = null) }
+        _live.update { it.copy(speedPhase = tr("Starter", "Starting"), speedNow = 0f, speedError = null) }
         try {
             if (settings.demo) {
                 repeat(8) { i ->
-                    _live.update { it.copy(speedPhase = if (i < 4) "Laster ned" else "Laster opp", speedNow = if (i < 4) 180f + 9 * i else 18f + i) }
+                    _live.update { it.copy(speedPhase = if (i < 4) tr("Laster ned", "Downloading") else tr("Laster opp", "Uploading"), speedNow = if (i < 4) 180f + 9 * i else 18f + i) }
                     delay(300)
                 }
                 withContext(single) { store.add(Speed(System.currentTimeMillis(), 214f, 24f, 32f)) }
             } else {
-                val lan = watcher.lan.value ?: throw IOException("enheten er ikke på hjemmenettet")
+                val lan = watcher.lan.value ?: throw IOException(tr("enheten er ikke på hjemmenettet", "this device is not on the home network"))
                 val r = withContext(Dispatchers.IO) {
                     SpeedTest(lan.net).run(System.currentTimeMillis(), _live.value.net) { n, v -> _live.update { it.copy(speedPhase = n, speedNow = v) } }
                 }
@@ -345,7 +357,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
             changed()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            _live.update { it.copy(speedError = "Testen ble ikke fullført: ${e.message ?: "ukjent feil"}") }
+            _live.update { it.copy(speedError = tr("Testen ble ikke fullført", "The test did not finish") + ": ${e.message ?: tr("ukjent feil", "unknown error")}") }
         } finally {
             speedBusy = false
             _live.update { it.copy(speedPhase = null) }

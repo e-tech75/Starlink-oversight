@@ -17,7 +17,7 @@ class DemoDish(private val now: () -> Long = System::currentTimeMillis) : DishSo
         val t = now() / 1000.0
         val wave = (sin(t / 40) + 1) / 2
         return DishStatus(
-            hardware = "demo", software = "demo", bootCount = 4, bootReason = "programvareoppdatering", uptimeS = 190_000,
+            hardware = "demo", software = "demo", bootCount = 4, bootReason = "programvareoppdatering" en "software update", uptimeS = 190_000,
             pingMs = (29 + 6 * wave + rnd.nextDouble(4.0)).toFloat(), lossPct = 0f,
             downMbps = (18 + 90 * wave + rnd.nextDouble(12.0)).toFloat(), upMbps = (3 + 9 * wave + rnd.nextDouble(2.0)).toFloat(),
             outage = if (down()) DishReason.OBSTRUCTED else null,
