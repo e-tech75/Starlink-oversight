@@ -31,9 +31,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +52,7 @@ import no.oversight.starlink.core.DishReason
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.Limits
+import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Speed
@@ -393,84 +396,173 @@ fun StatsScreen(l: Live, m: Monitor, pad: PaddingValues) {
     }
 }
 
-// ---------- Test ----------
+// ---------- Logg ----------
 
+private class LogData(val now: Summary?, val day: Summary, val old: List<Pair<LineLog, Summary>>)
+
+/** Navn, valg og start står samlet, og rapporten hentes ut samme sted. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TrialScreen(l: Live, m: Monitor, pad: PaddingValues) {
+fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
     val st = m.settings
     val c = LocalContext.current
-    var start by remember { mutableLongStateOf(st.testStart) }
+    var name by remember(l.rev) { mutableStateOf(st.name) }
+    var by by remember { mutableStateOf(st.by) }
     var hours by remember { mutableIntStateOf(st.testHours) }
     var auto by remember { mutableStateOf(st.autoSpeed) }
+    var any by remember { mutableStateOf(st.anyNetwork) }
+    var picked by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val setAlways = rememberAlwaysOn(m) {}
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val saveText = rememberSaver("text/plain")
+    val saveCsv = rememberSaver("text/csv")
     val now = System.currentTimeMillis()
-    val from = if (l.demo) now - 3 * DAY else start
-    val end = from + hours * 3_600_000L
-    val data by dbState(m, l.rev, Triple(from / 60_000, hours, l.demo), null as Summary?) { if (from == 0L) null else load(it, from, minOf(System.currentTimeMillis(), end)) }
+    val running = l.demo || st.testStart > 0
+    val log = if (l.demo) LineLog("Starlink", now - 3 * DAY, now, l.dish?.obstructedPct, "demo") else m.current(l, now)
+    val old = remember(l.rev, l.demo) { if (l.demo) listOf(LineLog("Fiber", now - 7 * DAY, now - 4 * DAY)) else st.logs }
+    val data by dbState(m, l.rev, Triple(running, old, l.demo), null as LogData?) { db ->
+        val n = System.currentTimeMillis()
+        LogData(if (running) load(db, log.start, minOf(n, maxOf(log.end, log.start))) else null, load(db, n - DAY, n), old.map { it to load(db, it.start, it.end) })
+    }
+
+    // Når skjermen bytter innhold, kan navnefeltet få fokus på nytt og åpne tastaturet over knappene.
+    LaunchedEffect(running, data?.now != null) { focus.clearFocus(); keyboard?.hide() }
+
+    val demo = if (l.demo) tr("DEMOTALL, IKKE EKTE MÅLINGER", "DEMO DATA, NOT REAL MEASUREMENTS") + "\n\n" else ""
+    val kind = tr("linjerapport", "line-report")
+    fun csv(s: Summary) = T.csv(s.outages + s.homeOutages + s.dishOnly)
+    fun report(g: LineLog, s: Summary) = demo + T.report(s, g, by)
 
     Cards(pad) {
-        if (from == 0L) {
-            card(tr("Test den nye linja", "Test the new line"), full = true) {
-                Note(tr("Start testen når antennen er montert og koblet til. Appen måler hele perioden, og gir deg en rapport med oppetid, ping, fart, sikt og alle brudd.", "Start the test once the dish is mounted and connected. The app measures the whole period and gives you a report with uptime, ping, speed, view and every outage."))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days")).forEach { (h, n) -> FilterChip(hours == h, { hours = h; st.testHours = h }, { Text(n) }) }
+        val d = data
+        if (!running) card(tr("Ny logg", "New log"), full = true) {
+            Note(tr("Gi loggen navn etter linja du måler, for eksempel Fiber eller Starlink. Rapporten får samme navn, og hentes ut her.", "Name the log after the line you are measuring, for example Fibre or Starlink. The report gets the same name, and you get it from here."))
+            NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
+            NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days")).forEach { (h, n) -> FilterChip(hours == h, { hours = h; st.testHours = h }, { Text(n) }) }
+            }
+            Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn.", "Three tests a day. Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
+            if (!l.dishKnown) Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("Må være på for å logge fiber eller en annen linje.", "Must be on to log fibre or another line."), any) { any = it; st.anyNetwork = it }
+            Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { focus.clearFocus(); keyboard?.hide(); m.startLog(); setAlways(true) }
+            Note(
+                if (l.dishKnown || any) tr("Målingen går hele døgnet, også når appen er lukket. En fartstest kjøres med en gang.", "Measuring runs around the clock, also when the app is closed. A speed test runs right away.")
+                else tr("Knappen blir aktiv når appen har funnet antennen, eller når du måler uten Starlink.", "The button becomes active once the app has found the dish, or when you measure without Starlink."),
+            )
+        }
+
+        val s = d?.now
+        if (running && s != null) {
+            val v = s.verdict(log.obstructedPct)
+            card(null, full = true) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    GradeIcon(v, 40)
+                    Column {
+                        Text("${log.name}: ${v.label.mid()}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Note(tr("Logger siden", "Logging since") + " ${short.at(log.start)}. " + tr("Ferdig", "Finishes") + " ${short.at(if (l.demo) now else log.start + st.testHours * 3_600_000L)}.")
+                    }
                 }
-                Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn.", "Three tests a day. Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
-                Action(tr("Start testen", "Start the test"), enabled = l.dishKnown || st.anyNetwork) { start = System.currentTimeMillis(); st.testStart = start; setAlways(true); m.speedTest() }
-                if (!l.dishKnown) Note(tr("Knappen blir aktiv når appen har funnet antennen.", "The button becomes active once the app has found the dish."))
+                if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (st.testHours * 3_600_000L) }, Modifier.fillMaxWidth())
+                if (now - log.start > 15 * 60_000 && s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
             }
-            card(tr("Slik får du en god test", "How to get a good test")) {
-                Note(tr("1. Sett opp Starlink i Starlink-appen først. Den trenger du til oppsettet.", "1. Set up Starlink in the Starlink app first. You need it for the setup."))
-                Note(tr("2. Bruk Monteringshjelp under Antenne til retningen er god.", "2. Use Mounting aid under Dish until the direction is good."))
-                Note(tr("3. La et nettbrett stå på lader nær ruteren, og start testen der.", "3. Leave a tablet charging near the router, and start the test there."))
-                Note(tr("4. Vent minst tolv timer før du vurderer sikten. Kartet bygges mens satellittene passerer.", "4. Wait at least twelve hours before judging the view. The map builds up as satellites pass."))
-            }
-            return@Cards
-        }
-        val s = data ?: return@Cards
-        val done = now >= end
-        val v = s.verdict(l.dish?.obstructedPct)
-        card(null, full = true) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GradeIcon(v, 40)
-                Column {
-                    Text(if (done || l.demo) tr("Resultat", "Result") + ": ${v.label.lowercase()}" else tr("Så langt", "So far") + ": ${v.label.lowercase()}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                    Note(if (done || l.demo) tr("Testen er ferdig.", "The test is finished.") else tr("Ferdig", "Finishes") + " ${short.at(end)}.")
+            card(tr("Rapport", "Report")) {
+                if (!l.demo) NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
+                NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
+                val file = T.fileName(kind, log.name, now, "txt")
+                Action(tr("Lagre på enheten", "Save to device")) { saveText(file, report(log, s)) }
+                Action(tr("Del rapport", "Share report"), primary = false) { c.share(file, "text/plain", report(log, s)) }
+                Action(tr("Lagre bruddlogg til Excel", "Save outage log for Excel"), primary = false) { saveCsv(T.fileName(tr("brudd", "outages"), log.name, now, "csv"), csv(s)) }
+                Note(tr("Du kan hente rapporten når som helst mens loggen går.", "You can get the report at any time while the log is running."))
+                if (!l.demo) {
+                    var ask by remember { mutableStateOf(false) }
+                    Action(tr("Avslutt loggen", "End the log"), primary = false) { ask = true }
+                    if (ask) Confirm(tr("Avslutte loggen?", "End the log?"), tr("Loggen legges under Ferdige logger. Der kan du fortsatt hente rapporten.", "The log moves to Finished logs. You can still get the report there."), tr("Avslutt", "End"), { ask = false }) { m.stopLog() }
                 }
             }
-            if (!done && !l.demo) LinearProgressIndicator({ (now - from).toFloat() / (end - from) }, Modifier.fillMaxWidth())
-            if (s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
-        }
-        card(tr("Målt mot grensene", "Measured against the limits")) {
-            Fact(tr("Oppetid", "Uptime"), T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
-            Fact("Ping", T.num(s.ping, "ms"), Limits.ping(s.ping))
-            Fact("Jitter", T.num(s.jitter, "ms"), Limits.jitter(s.jitter))
-            Fact(tr("Pakketap", "Packet loss"), T.num(s.lossPct, "%", 1), Limits.loss(s.lossPct))
-            Fact(tr("Sikt hindret", "View obstructed"), T.num(l.dish?.obstructedPct, "%", 1), Limits.obstruction(l.dish?.obstructedPct))
-            Note(tr("Det svakeste punktet avgjør. Bra er 99,5 % oppetid, ping under 60 ms, jitter under 30 ms, og høyst 1 % tap og hindring.", "The weakest point decides. Good means 99.5% uptime, ping below 60 ms, jitter below 30 ms, and at most 1% loss and obstruction."))
-        }
-        card(tr("Holder linja til?", "Is the line good enough?")) {
-            s.fits().forEach { Fact(it.name, it.grade.label.lowercase(), it.grade) }
-            Note(tr("Videomøte og film krever minst én fartstest i perioden.", "Video calls and streaming need at least one speed test in the period."))
-        }
-        card(tr("Brudd og fart", "Outages and speed")) {
-            Fact(tr("Brudd på linja", "Line outages"), "${s.outages.size}, ${T.duration(s.downtimeMs)}")
-            s.outages.maxByOrNull { it.durationMs }?.let { Fact(tr("Lengste", "Longest"), "${T.duration(it.durationMs)}, ${it.cause.title.mid()}") }
-            Fact(tr("Hjemme, ikke regnet med", "At home, not counted"), "${s.homeOutages.size}")
-            Fact(tr("Fart ned, median", "Download, median"), T.num(s.medianDown, "Mbit/s")); Fact(tr("Fart opp, median", "Upload, median"), T.num(s.medianUp, "Mbit/s"))
-        }
-        card(tr("Rapport", "Report")) {
-            Action(tr("Del rapport", "Share report")) { c.share(tr("starlink-testrapport.txt", "starlink-test-report.txt"), "text/plain", (if (l.demo) tr("DEMOTALL, IKKE EKTE MÅLINGER", "DEMO DATA, NOT REAL MEASUREMENTS") + "\n\n" else "") + T.report(s, l.dish, st.name)) }
-            Action(tr("Del bruddlogg til Excel", "Share outage log for Excel"), primary = false) { c.share(tr("starlink-brudd.csv", "starlink-outages.csv"), "text/csv", T.csv(s.outages + s.homeOutages + s.dishOnly)) }
-            if (!l.demo) {
-                var ask by remember { mutableStateOf(false) }
-                Action(tr("Avslutt og start på nytt", "End and start over"), primary = false) { ask = true }
-                if (ask) Confirm(tr("Avslutte testen?", "End the test?"), tr("Målingene beholdes, men perioden nullstilles. Del rapporten først hvis du trenger den.", "Your measurements are kept, but the period is reset. Share the report first if you need it."), tr("Avslutt", "End"), { ask = false }) { st.testStart = 0; start = 0 }
+            card(tr("Målt mot grensene", "Measured against the limits")) {
+                Fact(tr("Oppetid", "Uptime"), T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
+                Fact("Ping", T.num(s.ping, "ms"), Limits.ping(s.ping))
+                Fact("Jitter", T.num(s.jitter, "ms"), Limits.jitter(s.jitter))
+                Fact(tr("Pakketap", "Packet loss"), T.num(s.lossPct, "%", 1), Limits.loss(s.lossPct))
+                log.obstructedPct?.let { Fact(tr("Sikt hindret", "View obstructed"), T.num(it, "%", 1), Limits.obstruction(it)) }
+                Note(tr("Det svakeste punktet avgjør. Bra er 99,5 % oppetid, ping under 60 ms, jitter under 30 ms, og høyst 1 % tap og hindring.", "The weakest point decides. Good means 99.5% uptime, ping below 60 ms, jitter below 30 ms, and at most 1% loss and obstruction."))
             }
+            card(tr("Holder linja til?", "Is the line good enough?")) {
+                s.fits().forEach { Fact(it.name, it.grade.label.lowercase(), it.grade) }
+                Note(tr("Videomøte og film krever minst én fartstest i perioden.", "Video calls and streaming need at least one speed test in the period."))
+            }
+            card(tr("Brudd og fart", "Outages and speed")) {
+                Fact(tr("Brudd på linja", "Line outages"), if (s.outages.isEmpty()) tr("ingen", "none") else "${s.outages.size}, ${T.duration(s.downtimeMs)}")
+                s.outages.maxByOrNull { it.durationMs }?.let { Fact(tr("Lengste", "Longest"), "${T.duration(it.durationMs)}, ${it.cause.title.mid()}") }
+                Fact(tr("Hjemme, ikke regnet med", "At home, not counted"), "${s.homeOutages.size}")
+                Fact(tr("Fart ned, median", "Download, median"), T.num(s.medianDown, "Mbit/s")); Fact(tr("Fart opp, median", "Upload, median"), T.num(s.medianUp, "Mbit/s"))
+            }
+        }
+
+        val all = (if (running && s != null) listOf(log to s) else emptyList()) + d?.old.orEmpty()
+        if (all.size > 1) card(tr("Sammenlign to linjer", "Compare two lines"), full = true) {
+            // Uten valg vises de to nyeste, eldste til venstre.
+            val pair = (all.filter { it.first.start in picked }.takeIf { it.size == 2 } ?: all.take(2)).sortedBy { it.first.start }
+            if (all.size > 2) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                all.forEach { (g, _) ->
+                    FilterChip(pair.any { it.first.start == g.start }, { picked = (pair.map { it.first.start }.filter { it != pair.first().first.start } + g.start).distinct() }, { Text(g.name) }, enabled = pair.none { it.first.start == g.start })
+                }
+            }
+            val (a, b) = pair
+            Row(Modifier.fillMaxWidth()) { listOf("", a.first.name, b.first.name).forEach { Text(it, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 2) } }
+            T.lines(a.second, a.first.obstructedPct).zip(T.lines(b.second, b.first.obstructedPct)).forEach { (x, y) ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(x.name, Modifier.weight(1f), color = LocalTokens.current.ink2, style = MaterialTheme.typography.bodyMedium)
+                    listOf(x, y).forEach { p ->
+                        Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                            p.grade?.let { GradeIcon(it, 16) }
+                            Text(p.value, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            val file = T.fileName(kind, "${a.first.name}-${b.first.name}", now, "txt")
+            fun text() = demo + T.compare(a, b, by)
+            Action(tr("Lagre sammenligningen", "Save comparison")) { saveText(file, text()) }
+            Action(tr("Del sammenligningen", "Share comparison"), primary = false) { c.share(file, "text/plain", text()) }
+        }
+
+        d?.old.orEmpty().forEach { (g, x) ->
+            card(tr("Ferdig logg: ${g.name}", "Finished log: ${g.name}")) {
+                Note("${short.at(g.start)} ${tr("til", "to")} ${short.at(g.end)}")
+                T.lines(x, g.obstructedPct).take(4).forEach { Fact(it.name, it.value, it.grade) }
+                val file = T.fileName(kind, g.name, g.end, "txt")
+                var ask by remember(g.start) { mutableStateOf(false) }
+                FlowRow {
+                    TextButton({ saveText(file, report(g, x)) }) { Text(tr("Lagre", "Save")) }
+                    TextButton({ c.share(file, "text/plain", report(g, x)) }) { Text(tr("Del", "Share")) }
+                    TextButton({ saveCsv(T.fileName(tr("brudd", "outages"), g.name, g.end, "csv"), csv(x)) }) { Text("Excel") }
+                    if (!l.demo) TextButton({ ask = true }) { Text(tr("Slett", "Delete")) }
+                }
+                if (ask) Confirm(tr("Slette loggen?", "Delete the log?"), tr("Loggen forsvinner fra lista. Selve målingene beholdes.", "The log disappears from the list. The measurements themselves are kept."), tr("Slett", "Delete"), { ask = false }) { m.deleteLog(g) }
+            }
+        }
+
+        if (!running && d != null) card(tr("Rapport for siste døgn", "Report for the last 24 hours")) {
+            val g = LineLog(name.ifBlank { m.defaultName(l) }, d.day.from, d.day.to, l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty())
+            val file = T.fileName(kind, g.name, now, "txt")
+            Note(if (d.day.enough) tr("Bruker det som alt er målt, uten å starte en logg. Målt: ${T.duration(d.day.coveredMs)}.", "Uses what has already been measured, without starting a log. Measured: ${T.duration(d.day.coveredMs)}.") else tr("Kommer når det er målt i minst ti minutter.", "Appears after at least ten minutes of measuring."))
+            Action(tr("Lagre på enheten", "Save to device"), enabled = d.day.enough) { saveText(file, report(g, d.day)) }
+            Action(tr("Del rapport", "Share report"), enabled = d.day.enough, primary = false) { c.share(file, "text/plain", report(g, d.day)) }
+        }
+        if (!running) card(tr("Slik får du en god logg", "How to get a good log")) {
+            Note(tr("1. Logg linja du har i dag først, så har du noe å sammenligne med.", "1. Log the line you have today first, so you have something to compare with."))
+            Note(tr("2. Sett opp Starlink i Starlink-appen, og bruk Monteringshjelp under Antenne til retningen er god.", "2. Set up Starlink in the Starlink app, and use Mounting aid under Dish until the direction is good."))
+            Note(tr("3. La et nettbrett stå på lader nær ruteren, og start loggen der.", "3. Leave a tablet charging near the router, and start the log there."))
+            Note(tr("4. Vent minst tolv timer før du vurderer sikten. Kartet bygges mens satellittene passerer.", "4. Wait at least twelve hours before judging the view. The map builds up as satellites pass."))
         }
     }
 }
+
+@Composable
+private fun NameField(label: String, value: String, hint: String = "", change: (String) -> Unit) =
+    OutlinedTextField(value, { change(it.take(60)) }, Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = if (hint.isEmpty()) null else ({ Text(hint) }), singleLine = true)
 
 // ---------- Innstillinger ----------
 
@@ -493,7 +585,6 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
     var always by remember { mutableStateOf(st.alwaysOn) }
     var any by remember { mutableStateOf(st.anyNetwork) }
     var auto by remember { mutableStateOf(st.autoSpeed) }
-    var name by remember { mutableStateOf(st.name) }
     var ask by remember { mutableStateOf(false) }
     val setAlways = rememberAlwaysOn(m) { always = it }
     Cards(pad) {
@@ -512,14 +603,11 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
         card(tr("Utseende", "Appearance")) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Look.entries.forEach { FilterChip(look == it, { look = it; setLook(it) }, { Text(it.title) }) } }
         }
-        card(tr("Rapport", "Report")) {
-            OutlinedTextField(name, { name = it.take(80); st.name = name }, Modifier.fillMaxWidth(), label = { Text(tr("Navn på rapporten", "Name on the report")) }, singleLine = true)
-        }
         card("Demo") { Toggle(tr("Vis demotall", "Show demo data"), tr("Oppdiktede målinger i en egen database. De ekte tallene dine røres ikke.", "Made-up measurements in a separate database. Your real figures are not touched."), l.demo) { m.setDemo(it) } }
         card(tr("Personvern", "Privacy")) {
             Note(tr("Målingene blir på enheten. Appen har ingen konto, ingen sporing og ingen egen server. Den kobler seg bare til antennen, ruteren, 1.1.1.1 og 8.8.8.8, til Cloudflare når farten testes, og til GitHub for å se etter ny versjon. Serienummer og posisjon leses ikke fra antennen.", "Measurements stay on this device. The app has no account, no tracking and no server of its own. It connects only to the dish, the router, 1.1.1.1 and 8.8.8.8, to Cloudflare for speed tests, and to GitHub to check for new versions. The serial number and position are not read from the dish."))
             Action(tr("Slett alle målinger", "Delete all measurements"), primary = false) { ask = true }
-            if (ask) Confirm(tr("Slette alle målinger?", "Delete all measurements?"), tr("Brudd, statistikk og fartstester på denne enheten blir borte for godt.", "Outages, statistics and speed tests on this device will be gone for good."), tr("Slett", "Delete"), { ask = false }) { m.clearAll() }
+            if (ask) Confirm(tr("Slette alle målinger?", "Delete all measurements?"), tr("Brudd, statistikk, fartstester og ferdige logger på denne enheten blir borte for godt.", "Outages, statistics, speed tests and finished logs on this device will be gone for good."), tr("Slett", "Delete"), { ask = false }) { m.clearAll() }
         }
     }
 }

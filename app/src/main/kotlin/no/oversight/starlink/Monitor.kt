@@ -30,6 +30,7 @@ import no.oversight.starlink.core.EngineSink
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.Limits
+import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.ObstructionMap
 import no.oversight.starlink.core.Outage
@@ -37,6 +38,8 @@ import no.oversight.starlink.core.Sample
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.Summary
 import no.oversight.starlink.core.Text
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -61,9 +64,25 @@ class Settings(context: Context) {
     var english: Boolean
         get() = when (prefs.getString("lang", null)) { "en" -> true; "no" -> false; else -> Locale.getDefault().language !in setOf("nb", "nn", "no") }
         set(v) { prefs.edit { putString("lang", if (v) "en" else "no") }; Lang.english = v }
+    /** Navnet på loggen som går, eller den neste. */
     var name: String
         get() = prefs.getString("name", "").orEmpty()
         set(v) = prefs.edit { putString("name", v) }
+    var by: String
+        get() = prefs.getString("by", "").orEmpty()
+        set(v) = prefs.edit { putString("by", v) }
+
+    /** Ferdige logger, nyeste først. */
+    var logs: List<LineLog>
+        get() = runCatching {
+            val a = JSONArray(prefs.getString("logs", "[]"))
+            List(a.length()) { i ->
+                a.getJSONObject(i).run { LineLog(getString("name"), getLong("start"), getLong("end"), if (has("obstructed")) getDouble("obstructed").toFloat() else null, optString("dish")) }
+            }
+        }.getOrDefault(emptyList())
+        set(v) = prefs.edit {
+            putString("logs", JSONArray(v.map { JSONObject().put("name", it.name).put("start", it.start).put("end", it.end).put("dish", it.dish).apply { it.obstructedPct?.let { o -> put("obstructed", o.toDouble()) } } }).toString())
+        }
     var testStart: Long
         get() = prefs.getLong("test_start", 0)
         set(v) = prefs.edit { putLong("test_start", v) }
@@ -171,7 +190,37 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     suspend fun <T> read(f: (Db) -> T): T = withContext(Dispatchers.IO) { f(db) }
 
-    fun clearAll() { scope.launch(single) { db.clear(); changed() } }
+    fun clearAll() { scope.launch(single) { db.clear(); if (!settings.demo) settings.logs = emptyList(); changed() } }
+
+    // ---------- logg ----------
+
+    /** Loggen som går, slik den er akkurat nå. */
+    fun current(l: Live = _live.value, now: Long = System.currentTimeMillis()): LineLog =
+        LineLog(settings.name.ifBlank { defaultName(l) }, settings.testStart, minOf(now, settings.testStart + settings.testHours * 3_600_000L), l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty())
+
+    fun defaultName(l: Live) = if (l.dishKnown) "Starlink" else tr("Dagens linje", "Current line")
+
+    @Synchronized
+    fun startLog() {
+        if (settings.testStart != 0L) return
+        if (settings.name.isBlank()) settings.name = defaultName(_live.value)
+        settings.testStart = System.currentTimeMillis()
+        changed()
+        speedTest()
+    }
+
+    /** Legger loggen i lista over ferdige, med sikten slik den er nå. */
+    @Synchronized
+    fun stopLog() {
+        if (settings.testStart == 0L) return
+        settings.logs = listOf(current()) + settings.logs
+        settings.testStart = 0
+        settings.name = ""
+        changed()
+    }
+
+    @Synchronized
+    fun deleteLog(log: LineLog) { settings.logs = settings.logs - log; changed() }
 
     private fun changed() = _live.update { it.copy(rev = it.rev + 1) }
 
@@ -180,7 +229,12 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         val store = db
         val fake = DemoDish()
         val engine = Engine(object : EngineSink {
-            override fun onMinute(m: Minute) { store.add(m); changed() }
+            override fun onMinute(m: Minute) {
+                store.add(m)
+                val s = settings
+                if (!demo && s.testStart > 0 && System.currentTimeMillis() >= s.testStart + s.testHours * 3_600_000L) stopLog()
+                changed()
+            }
             override fun onOutageStart(start: Long, cause: Cause) { if (!demo) alerts.outageStart(start, cause) }
             override fun onOutageEnd(o: Outage) {
                 store.add(o)
@@ -364,11 +418,11 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         }
     }
 
-    /** Faste tester natt, dag og kveld. Kjøres bare på Starlink-nettet. */
+    /** Faste tester natt, dag og kveld. Kjøres på Starlink, eller på linja brukeren har bedt om å måle. */
     private suspend fun speedLoop(store: Db) {
         while (true) {
             delay(60_000)
-            if (!settings.autoSpeed || _live.value.mode != Mode.OK || !_live.value.dishKnown) continue
+            if (!settings.autoSpeed || _live.value.mode != Mode.OK) continue
             val now = LocalDateTime.now()
             val slot = SLOTS.lastOrNull { now.hour >= it && now.hour < it + 3 } ?: continue
             val key = "${now.toLocalDate()}-$slot"

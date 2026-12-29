@@ -178,7 +178,7 @@ fun Theme(look: Look, content: @Composable () -> Unit) {
 
 private enum class Tab(private val words: Words, val icon: ImageVector) {
     NOW("Nå" en "Now", Icons.Outlined.Speed), OUTAGES("Brudd" en "Outages", Icons.Outlined.Bolt), DISH("Antenne" en "Dish", Icons.Outlined.SatelliteAlt),
-    STATS("Statistikk" en "Stats", Icons.Outlined.BarChart), TRIAL("Test" en "Test", Icons.Outlined.Assignment), SETTINGS("Innstillinger" en "Settings", Icons.Outlined.Settings);
+    STATS("Statistikk" en "Stats", Icons.Outlined.BarChart), LOG("Logg" en "Log", Icons.Outlined.Assignment), SETTINGS("Innstillinger" en "Settings", Icons.Outlined.Settings);
 
     val title get() = words.text
 }
@@ -220,7 +220,7 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
                         Tab.OUTAGES -> OutageScreen(live, m, pad)
                         Tab.DISH -> DishScreen(live, m, pad)
                         Tab.STATS -> StatsScreen(live, m, pad)
-                        Tab.TRIAL -> TrialScreen(live, m, pad)
+                        Tab.LOG -> LogScreen(live, m, pad)
                         Tab.SETTINGS -> SettingsScreen(live, m, pad, setLook, setEnglish)
                     }
                 }
@@ -363,9 +363,29 @@ fun rememberAlwaysOn(m: Monitor, changed: (Boolean) -> Unit): (Boolean) -> Unit 
     }
 }
 
+fun android.content.Context.outFile(name: String) = File(File(cacheDir, "share").apply { mkdirs() }, name)
+
+/** Lar brukeren velge mappe på enheten. Innholdet ligger i en fil imens, så det tåler at skjermen bygges på nytt. */
+@Composable
+fun rememberSaver(mime: String): (String, String) -> Unit {
+    val c = LocalContext.current
+    var name by rememberSaveable { mutableStateOf("") }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri ->
+        if (uri != null) {
+            val ok = runCatching { c.contentResolver.openOutputStream(uri, "wt")!!.use { out -> c.outFile(name).inputStream().use { it.copyTo(out) } } }.isSuccess
+            Toast.makeText(c, if (ok) tr("Lagret", "Saved") else tr("Kunne ikke lagre fila", "Could not save the file"), Toast.LENGTH_LONG).show()
+        }
+    }
+    return { n, content ->
+        name = n
+        runCatching { c.outFile(n).writeText(content); pick.launch(n) }
+            .onFailure { Toast.makeText(c, tr("Fant ingen mappevelger på enheten", "No folder picker was found on this device"), Toast.LENGTH_LONG).show() }
+    }
+}
+
 fun android.content.Context.share(name: String, mime: String, content: String) {
     runCatching {
-        val f = File(File(cacheDir, "share").apply { mkdirs() }, name).apply { writeText(content) }
+        val f = outFile(name).apply { writeText(content) }
         val uri = FileProvider.getUriForFile(this, "no.oversight.starlink.files", f)
         val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         i.clipData = android.content.ClipData.newRawUri(name, uri)

@@ -30,6 +30,7 @@ watch=$!
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell pm grant no.oversight.starlink android.permission.POST_NOTIFICATIONS
+adb shell dumpsys deviceidle whitelist +no.oversight.starlink >/dev/null
 adb shell am instrument -w no.oversight.starlink.test/androidx.test.runner.AndroidJUnitRunner | tee resultat.txt
 mkdir -p "bilder/$size"
 adb pull /sdcard/Android/data/no.oversight.starlink/files/Pictures/. "bilder/$size/"
@@ -62,4 +63,4 @@ adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.x
 grep -q "Dish not found" ui.xml || { echo "Appen sa ikke fra at antennen mangler"; exit 1; }
 for i in 1 2 3; do adb shell svc wifi disable; sleep 4; lever "Wi-Fi av"; adb shell svc wifi enable; sleep 7; lever "Wi-Fi på"; done
 echo "Uten antenne og med ustabilt Wi-Fi: ok"
-grep -q "^OK (7 tests)" resultat.txt
+grep -q "^OK (8 tests)" resultat.txt

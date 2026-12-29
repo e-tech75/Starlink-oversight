@@ -89,7 +89,46 @@ data class Summary(
     }
 }
 
+/** En navngitt periode, for eksempel «Fiber» eller «Starlink». Målingene ligger i databasen, her ligger bare rammen. */
+data class LineLog(val name: String, val start: Long, val end: Long, /** Sikten da loggen ble avsluttet. Null når linja ikke gikk gjennom antennen. */ val obstructedPct: Float? = null, val dish: String = "")
+
+/** Ett punkt i rapporten, likt på skjermen, i rapporten og i sammenligningen. */
+data class Line(val name: String, val value: String, val grade: Grade? = null)
+
 object Text {
+    /** Punktene som er like for alle linjer, så to logger kan stilles side om side. */
+    fun lines(s: Summary, obstructedPct: Float?): List<Line> = listOf(
+        Line(tr("Vurdering", "Verdict"), s.verdict(obstructedPct).label, s.verdict(obstructedPct)),
+        Line(tr("Oppetid", "Uptime"), uptime(s.uptimePct), Limits.uptime(s.uptimePct)),
+        Line("Ping", num(s.ping, "ms"), Limits.ping(s.ping)),
+        Line("Jitter", num(s.jitter, "ms"), Limits.jitter(s.jitter)),
+        Line(tr("Pakketap", "Packet loss"), num(s.lossPct, "%", 1), Limits.loss(s.lossPct)),
+        Line(tr("Fart ned", "Download"), num(s.medianDown, "Mbit/s")),
+        Line(tr("Fart opp", "Upload"), num(s.medianUp, "Mbit/s")),
+        Line(tr("Brudd", "Outages"), "${s.outages.size}"),
+        Line(tr("Nede", "Downtime"), duration(s.downtimeMs)),
+    ) + s.fits().map { Line(it.name, it.grade.label, it.grade) } + Line(tr("Målt", "Measured"), duration(s.coveredMs))
+
+    /** To logger side om side. Kolonnene er rette i skrift med fast bredde. */
+    fun compare(a: Pair<LineLog, Summary>, b: Pair<LineLog, Summary>, by: String = "", zone: ZoneId = ZoneId.systemDefault()): String = buildString {
+        appendLine(tr("LINJERAPPORT: SAMMENLIGNING", "LINE REPORT: COMPARISON"))
+        if (by.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $by")
+        for ((l, s) in listOf(a, b)) appendLine("${l.name}: ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
+        appendLine()
+        val x = lines(a.second, a.first.obstructedPct)
+        val y = lines(b.second, b.first.obstructedPct)
+        val w = x.maxOf { it.name.length } + 3
+        val v = maxOf(x.maxOf { it.value.length }, a.first.name.length) + 3
+        appendLine(" ".repeat(w) + a.first.name.padEnd(v) + b.first.name)
+        x.zip(y).forEach { (p, q) -> appendLine(p.name.padEnd(w) + p.value.padEnd(v) + q.value) }
+    }
+
+    /** Filnavn uten tegn som skaper trøbbel. */
+    fun fileName(kind: String, name: String, t: Long, ext: String, zone: ZoneId = ZoneId.systemDefault()): String {
+        val n = name.lowercase().replace("æ", "ae").replace("ø", "o").replace("å", "a").replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40)
+        return listOf(kind, n, DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(t).atZone(zone))).filter { it.isNotEmpty() }.joinToString("-") + ".$ext"
+    }
+
     fun stamp(t: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         DateTimeFormatter.ofPattern(tr("d. MMM HH:mm:ss", "d MMM HH:mm:ss"), Lang.locale).format(Instant.ofEpochMilli(t).atZone(zone))
 
@@ -114,22 +153,20 @@ object Text {
 
     fun bytes(b: Long): String = if (b >= 1_000_000_000) String.format(Lang.locale, "%.1f GB", b / 1e9) else String.format(Lang.locale, "%.0f MB", b / 1e6)
 
-    fun report(s: Summary, dish: DishStatus?, name: String, zone: ZoneId = ZoneId.systemDefault()): String = buildString {
-        appendLine(tr("STARLINK: TESTRAPPORT", "STARLINK: TEST REPORT"))
-        if (name.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $name")
+    fun report(s: Summary, log: LineLog, by: String = "", zone: ZoneId = ZoneId.systemDefault()): String = buildString {
+        appendLine(tr("LINJERAPPORT", "LINE REPORT") + ": ${log.name}")
+        if (by.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $by")
         appendLine(tr("Periode", "Period") + ": ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
         appendLine(tr("Målt", "Measured") + ": ${duration(s.coveredMs)} (${num(s.coveragePct, "%")} ${tr("av perioden", "of the period")})")
         appendLine()
-        appendLine(tr("Vurdering", "Verdict") + ": ${s.verdict(dish?.obstructedPct).label}")
+        appendLine(tr("Vurdering", "Verdict") + ": ${s.verdict(log.obstructedPct).label}")
         appendLine(tr("Oppetid", "Uptime") + ": ${uptime(s.uptimePct)}")
         appendLine("Ping: ${num(s.ping, "ms")} (${tr("95 % av minuttene under", "95% of minutes below")} ${num(s.pingP95, "ms")})")
         appendLine("Jitter: ${num(s.jitter, "ms")}")
         appendLine(tr("Pakketap utenom brudd", "Packet loss outside outages") + ": ${num(s.lossPct, "%", 1)}")
         appendLine(tr("Fart, median av ${s.speeds.size} tester", "Speed, median of ${s.speeds.size} tests") + ": ${num(s.medianDown, "Mbit/s")} ${tr("ned", "down")}, ${num(s.medianUp, "Mbit/s")} ${tr("opp", "up")}")
-        dish?.let {
-            appendLine(tr("Sikt hindret", "Obstructed") + ": ${num(it.obstructedPct, "%", 1)}")
-            appendLine(tr("Antenne: ${it.hardware}, programvare ${it.software}", "Dish: ${it.hardware}, software ${it.software}"))
-        }
+        log.obstructedPct?.let { appendLine(tr("Sikt hindret", "Obstructed") + ": ${num(it, "%", 1)}") }
+        if (log.dish.isNotEmpty()) appendLine(tr("Antenne", "Dish") + ": ${log.dish}")
         appendLine()
         s.fits().forEach { appendLine("${it.name}: ${it.grade.label}") }
         appendLine()
