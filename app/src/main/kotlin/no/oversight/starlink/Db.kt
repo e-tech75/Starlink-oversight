@@ -12,8 +12,9 @@ import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Speed
 import java.time.LocalDate
+import no.oversight.starlink.core.Words
 
-data class Event(val t: Long, val title: String, val text: String)
+data class Event(val t: Long, val title: Words, val text: Words)
 data class Usage(val day: LocalDate, val down: Long, val up: Long)
 
 /** Alle målingene. Demo bruker en egen fil, så oppdiktede tall aldri havner sammen med ekte. */
@@ -76,7 +77,7 @@ class Db(context: Context, name: String) : SQLiteOpenHelper(context, name, null,
             }
             for (d in list) {
                 val same = known.firstOrNull { it.fromDish && kotlin.math.abs(it.start - d.startMs) <= 1500 }
-                if (same == null) add(Outage(d.startMs, d.endMs, d.reason.cause, d.reason.text, fromDish = true))
+                if (same == null) add(Outage(d.startMs, d.endMs, d.reason.cause, d.reason.key, fromDish = true))
                 else if (d.endMs > same.end) db.update("outage", ContentValues().apply { put("stop", d.endMs) }, "id=?", arrayOf(same.id.toString()))
             }
             db.setTransactionSuccessful()
@@ -85,8 +86,8 @@ class Db(context: Context, name: String) : SQLiteOpenHelper(context, name, null,
         }
     }
 
-    fun add(e: Event) { writableDatabase.insert("event", null, ContentValues().apply { put("t", e.t); put("title", e.title); put("body", e.text) }) }
-    fun events(limit: Int) = q("SELECT t,title,body FROM event ORDER BY t DESC LIMIT $limit") { Event(it.getLong(0), it.getString(1), it.getString(2)) }
+    fun add(e: Event) { writableDatabase.insert("event", null, ContentValues().apply { put("t", e.t); put("title", e.title.pack()); put("body", e.text.pack()) }) }
+    fun events(limit: Int) = q("SELECT t,title,body FROM event ORDER BY t DESC LIMIT $limit") { Event(it.getLong(0), Words.unpack(it.getString(1)), Words.unpack(it.getString(2))) }
 
     fun add(s: Speed) { writableDatabase.insert("speed", null, ContentValues().apply { put("t", s.t); put("down", s.down); put("up", s.up); put("ping", s.ping) }) }
     fun speeds(from: Long, to: Long) = q("SELECT t,down,up,ping FROM speed WHERE t>=? AND t<=? ORDER BY t DESC", from, to) { Speed(it.getLong(0), it.getFloat(1), it.getFloat(2), it.f(3)) }

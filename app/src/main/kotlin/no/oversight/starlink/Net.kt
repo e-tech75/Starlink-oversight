@@ -11,6 +11,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import no.oversight.starlink.core.Speed
+import no.oversight.starlink.core.tr
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -104,9 +105,9 @@ class SpeedTest(net: Network) {
 
     fun run(now: Long, ping: Float?, progress: (String, Float) -> Unit): Speed {
         try {
-            val down = measure("Laster ned", progress) { bytes, until ->
+            val down = measure(tr("Laster ned", "Downloading"), progress) { bytes, until ->
                 http.newCall(Request.Builder().url("$BASE/__down?bytes=25000000").build()).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException("fartstjeneren svarte ${r.code}")
+                    if (!r.isSuccessful) throw IOException(tr("fartstjeneren svarte ${r.code}", "the speed server replied ${r.code}"))
                     val buf = ByteArray(64 * 1024)
                     val src = r.body!!.byteStream()
                     while (System.nanoTime() < until) {
@@ -116,7 +117,7 @@ class SpeedTest(net: Network) {
                     }
                 }
             }
-            val up = measure("Laster opp", progress) { bytes, until ->
+            val up = measure(tr("Laster opp", "Uploading"), progress) { bytes, until ->
                 val body = object : RequestBody() {
                     override fun contentType() = "application/octet-stream".toMediaType()
                     override fun writeTo(sink: BufferedSink) {
@@ -130,7 +131,7 @@ class SpeedTest(net: Network) {
                     }
                 }
                 http.newCall(Request.Builder().url("$BASE/__up").post(body).build()).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException("fartstjeneren svarte ${r.code}")
+                    if (!r.isSuccessful) throw IOException(tr("fartstjeneren svarte ${r.code}", "the speed server replied ${r.code}"))
                 }
             }
             return Speed(now, down, up, ping)
@@ -163,7 +164,7 @@ class SpeedTest(net: Network) {
         }
         threads.forEach { it.join(6000) }
         error?.let { throw it }
-        if (bytes.get() == 0L) throw IOException("ingen data kom fram")
+        if (bytes.get() == 0L) throw IOException(tr("ingen data kom fram", "no data got through"))
         return last
     }
 

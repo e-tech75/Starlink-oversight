@@ -16,6 +16,7 @@ Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mo
 - **Statistikk:** ping over tid og gjennom døgnet, oppetid dag for dag.
 - **Test:** 1, 3 eller 7 døgn med samlet vurdering og rapport.
 - **Demo:** prøv alt uten antenne.
+- **Språk:** norsk og engelsk. Følger enheten til du velger selv under Innstillinger.
 
 Antennen blir bare lest. Målingene blir på enheten. Appen spør GitHub om ny versjon når den åpnes.
 

@@ -12,6 +12,8 @@ ett offentlig repo for både kode og releases.
 - Emulatortesten kjører på telefon og nettbrett. Skjermbildene ligger som base64 i jobbloggen.
 - Serienummer og posisjon leses bevisst ikke fra antennen.
 - Actions i workflowen er låst til commit, med versjonen som kommentar. Behold det når de oppdateres: release-jobben har nøkkelen.
+- Appen er på norsk og engelsk. All tekst skrives med `tr("norsk", "english")`. Det som lagres eller vises igjen senere, bruker
+  `"norsk" en "english"` (`Words`). Emulatortesten leter etter norske ord på de engelske skjermene.
 
 ## Arbeidsflyt
 1. Jobb på branch `claude/<tema>`, push, la CI teste.

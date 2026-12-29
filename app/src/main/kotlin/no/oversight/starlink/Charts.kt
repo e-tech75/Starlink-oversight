@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.ObstructionMap
 import kotlin.math.abs
 import kotlin.math.ceil
+import no.oversight.starlink.core.tr
 
 data class Pt(val t: Long, val v: Float?)
 
@@ -57,7 +58,7 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
     var at by remember { mutableStateOf<Float?>(null) }
     val vals = points.mapNotNull { it.v }
     if (vals.size < 2) {
-        Text("For lite målt til å vise en graf ennå.", color = c.ink2, style = MaterialTheme.typography.bodyMedium)
+        Text(tr("For lite målt til å vise en graf ennå.", "Not enough data for a chart yet."), color = c.ink2, style = MaterialTheme.typography.bodyMedium)
         return
     }
     val t0 = points.first().t
@@ -71,7 +72,7 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
 
     Column(modifier) {
         Text(
-            picked?.let { "${time(it.t)}: ${Math.round(it.v!!)} $unit" } ?: "Dra over grafen for å lese av",
+            picked?.let { "${time(it.t)}: ${Math.round(it.v!!)} $unit" } ?: tr("Dra over grafen for å lese av", "Drag across the chart to read values"),
             style = MaterialTheme.typography.labelMedium, color = if (picked == null) c.ink2 else c.ink,
         )
         Canvas(
@@ -158,13 +159,13 @@ fun BarChart(bars: List<Bar>, label: String, modifier: Modifier = Modifier) {
     var pick by remember(bars.size) { mutableStateOf<Int?>(null) }
     val max = bars.mapNotNull { it.value }.maxOrNull() ?: 0f
     if (max <= 0f) {
-        Text("Ingenting målt ennå.", color = c.ink2, style = MaterialTheme.typography.bodyMedium)
+        Text(tr("Ingenting målt ennå.", "Nothing measured yet."), color = c.ink2, style = MaterialTheme.typography.bodyMedium)
         return
     }
     val step = niceStep(max)
     val top = ceil(max / step) * step
     Column(modifier) {
-        Text(pick?.let { bars.getOrNull(it)?.detail } ?: "Trykk på en søyle for å lese av", style = MaterialTheme.typography.labelMedium, color = if (pick == null) c.ink2 else c.ink)
+        Text(pick?.let { bars.getOrNull(it)?.detail } ?: tr("Trykk på en søyle for å lese av", "Tap a bar to read its value"), style = MaterialTheme.typography.labelMedium, color = if (pick == null) c.ink2 else c.ink)
         Canvas(
             Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription = label }.pointerInput(bars.size) {
                 detectTapGestures { o ->
@@ -213,7 +214,7 @@ fun SkyMap(map: ObstructionMap, modifier: Modifier = Modifier) {
     val c = LocalTokens.current
     val tm = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelMedium.copy(color = c.ink2)
-    Canvas(modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = "Kart over sikten fra antennen" }) {
+    Canvas(modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = tr("Kart over sikten fra antennen", "Map of the dish's view of the sky") }) {
         val pad = 20.dp.toPx()
         val cw = (size.width - 2 * pad) / map.cols
         val ch = (size.height - 2 * pad) / map.rows
@@ -225,7 +226,7 @@ fun SkyMap(map: ObstructionMap, modifier: Modifier = Modifier) {
         }
         if (map.northUp) {
             val mid = size.width / 2
-            for ((n, x, y) in listOf(Triple("N", mid, pad / 2), Triple("S", mid, size.height - pad / 2), Triple("Ø", size.width - pad / 2, mid), Triple("V", pad / 2, mid))) {
+            for ((n, x, y) in listOf(Triple("N", mid, pad / 2), Triple("S", mid, size.height - pad / 2), Triple(tr("Ø", "E"), size.width - pad / 2, mid), Triple(tr("V", "W"), pad / 2, mid))) {
                 val m = tm.measure(n, style)
                 drawText(m, topLeft = Offset(x - m.size.width / 2f, y - m.size.height / 2f))
             }
@@ -237,7 +238,7 @@ fun SkyMap(map: ObstructionMap, modifier: Modifier = Modifier) {
 @Composable
 fun TurnDial(turn: Float, good: Boolean, modifier: Modifier = Modifier) {
     val c = LocalTokens.current
-    Canvas(modifier.aspectRatio(1f).semantics { contentDescription = "Avvik i retning: ${Math.round(turn)} grader" }) {
+    Canvas(modifier.aspectRatio(1f).semantics { contentDescription = tr("Avvik i retning: ${Math.round(turn)} grader", "Direction off by ${Math.round(turn)} degrees") }) {
         val r = size.minDimension / 2 - 8.dp.toPx()
         val mid = Offset(size.width / 2, size.height / 2)
         drawCircle(c.grid, r, mid, style = Stroke(2.dp.toPx()))

@@ -46,7 +46,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.Cause
+import no.oversight.starlink.core.DishReason
 import no.oversight.starlink.core.Grade
+import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.Limits
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.Outage
@@ -61,11 +63,13 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import no.oversight.starlink.core.Text as T
+import no.oversight.starlink.core.mid
+import no.oversight.starlink.core.tr
 
 private const val DAY = 86_400_000L
-private val NO = Locale.forLanguageTag("nb-NO")
-private val clock = DateTimeFormatter.ofPattern("HH:mm:ss", NO)
-private val short = DateTimeFormatter.ofPattern("d. MMM HH:mm", NO)
+private val clock = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
+private val short get() = DateTimeFormatter.ofPattern(tr("d. MMM HH:mm", "d MMM HH:mm"), Lang.locale)
+private fun date(d: LocalDate) = if (Lang.english) DateTimeFormatter.ofPattern("d MMM", Lang.locale).format(d) else "${d.dayOfMonth}.${d.monthValue}"
 private fun DateTimeFormatter.at(t: Long) = format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()))
 
 private fun load(db: Db, from: Long, to: Long) = Summary.of(from, to, db.minutes(from, to), db.outages(from, to), db.speeds(from, to))
@@ -85,14 +89,14 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
             when (l.mode) {
                 Mode.OK -> Dial(
                     l.ping?.roundToInt()?.toString() ?: "...", "ms ping",
-                    when (grade) { Grade.GOOD -> "Linja er god"; Grade.OK -> "Linja er litt treg"; Grade.BAD -> "Linja er treg"; Grade.NONE -> "Linja er oppe" },
-                    sum?.takeIf { it.enough }?.let { "${T.uptime(it.uptimePct)} oppetid siste døgn" } ?: "Jitter ${T.num(l.jitter, "ms")}",
+                    when (grade) { Grade.GOOD -> tr("Linja er god", "The line is good"); Grade.OK -> tr("Linja er litt treg", "The line is a bit slow"); Grade.BAD -> tr("Linja er treg", "The line is slow"); Grade.NONE -> tr("Linja er oppe", "The line is up") },
+                    sum?.takeIf { it.enough }?.let { "${T.uptime(it.uptimePct)} ${tr("oppetid siste døgn", "uptime, last 24 h")}" } ?: "Jitter ${T.num(l.jitter, "ms")}",
                     (l.ping ?: 0f) / 100f, grade, l.pings.size,
                 )
                 Mode.DOWN -> {
                     val since = l.outageSince ?: 0
-                    Dial(T.duration((l.pings.lastOrNull()?.first ?: since) - since), "uten nett", "Linja er nede", "Siden ${clock.at(since)}", 1f, Grade.BAD, l.pings.size)
-                    Text("Trolig årsak: ${l.outageCause?.title?.lowercase() ?: "ukjent"}", fontWeight = FontWeight.SemiBold)
+                    Dial(T.duration((l.pings.lastOrNull()?.first ?: since) - since), tr("uten nett", "offline"), tr("Linja er nede", "The line is down"), tr("Siden", "Since") + " ${clock.at(since)}", 1f, Grade.BAD, l.pings.size)
+                    Text(tr("Trolig årsak", "Likely cause") + ": ${l.outageCause?.title?.mid() ?: tr("ukjent", "unknown")}", fontWeight = FontWeight.SemiBold)
                     Note(l.outageCause?.advice.orEmpty())
                 }
                 else -> {
@@ -100,93 +104,93 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                         GradeIcon(Grade.NONE, 36)
                         Text(
                             when (l.mode) {
-                                Mode.NO_LAN -> if (l.blocked) "Får ikke målt på dette nettet" else "Ikke på hjemmenettet"
-                                Mode.NOT_STARLINK -> if (l.dishMissing) "Fant ikke antennen" else "Leter etter antennen"
-                                else -> "Starter"
+                                Mode.NO_LAN -> if (l.blocked) tr("Får ikke målt på dette nettet", "Cannot measure on this network") else tr("Ikke på hjemmenettet", "Not on the home network")
+                                Mode.NOT_STARLINK -> if (l.dishMissing) tr("Fant ikke antennen", "Dish not found") else tr("Leter etter antennen", "Looking for the dish")
+                                else -> tr("Starter", "Starting")
                             },
                             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                         )
                     }
                     Note(
                         when {
-                            l.blocked -> "Android lar ikke appen bruke Wi-Fi direkte. Som regel er en VPN eller reklameblokkering på. Slå den av, eller gi Starlink Oversight unntak i den."
-                            l.mode == Mode.NO_LAN -> "Koble enheten til Wi-Fi hjemme. Mobilnettet måles ikke."
-                            l.dishMissing -> "Ingen Starlink-antenne svarte på dette nettet, så ingenting lagres. Bruker du egen ruter, kan den stenge for 192.168.100.1."
-                            else -> "Tar noen sekunder."
+                            l.blocked -> tr("Android lar ikke appen bruke Wi-Fi direkte. Som regel er en VPN eller reklameblokkering på. Slå den av, eller gi Starlink Oversight unntak i den.", "Android will not let the app use Wi-Fi directly. Usually a VPN or ad blocker is on. Turn it off, or exclude Starlink Oversight in it.")
+                            l.mode == Mode.NO_LAN -> tr("Koble enheten til Wi-Fi hjemme. Mobilnettet måles ikke.", "Connect this device to your home Wi-Fi. Mobile data is not measured.")
+                            l.dishMissing -> tr("Ingen Starlink-antenne svarte på dette nettet, så ingenting lagres. Bruker du egen ruter, kan den stenge for 192.168.100.1.", "No Starlink dish replied on this network, so nothing is saved. If you use your own router, it may block 192.168.100.1.")
+                            else -> tr("Tar noen sekunder.", "This takes a few seconds.")
                         }
                     )
-                    if (l.mode == Mode.NOT_STARLINK && l.dishMissing) Action("Mål dette nettet likevel", primary = false) { m.settings.anyNetwork = true }
-                    if (!l.demo && (l.mode == Mode.NO_LAN || l.dishMissing)) Action("Prøv appen med demotall", primary = false) { m.setDemo(true) }
+                    if (l.mode == Mode.NOT_STARLINK && l.dishMissing) Action(tr("Mål dette nettet likevel", "Measure this network anyway"), primary = false) { m.settings.anyNetwork = true }
+                    if (!l.demo && (l.mode == Mode.NO_LAN || l.dishMissing)) Action(tr("Prøv appen med demotall", "Try the app with demo data"), primary = false) { m.setDemo(true) }
                 }
             }
         }
 
-        card("Veien ut") {
+        card(tr("Veien ut", "The way out")) {
             val down = l.mode == Mode.DOWN
             val d = l.dish
             val rssi = l.lan?.rssi ?: if (l.demo) -52 else null
             Path(
                 listOf(
-                    if (l.lan?.wifi == false) Hop(Icons.Outlined.Cable, "Kabel", "tilkoblet", Grade.GOOD)
-                    else Hop(Icons.Outlined.Wifi, "Wi-Fi", rssi?.let { "$it dBm" } ?: "ikke målt", Limits.high(rssi?.toFloat(), -65f, -75f)),
+                    if (l.lan?.wifi == false) Hop(Icons.Outlined.Cable, tr("Kabel", "Cable"), tr("tilkoblet", "connected"), Grade.GOOD)
+                    else Hop(Icons.Outlined.Wifi, "Wi-Fi", rssi?.let { "$it dBm" } ?: tr("ikke målt", "no data"), Limits.high(rssi?.toFloat(), -65f, -75f)),
                     Hop(
-                        Icons.Outlined.Router, "Ruter", if (!l.gwKnown) "ikke målt" else l.gwMs?.let { T.num(it, "ms") } ?: "svarer ikke",
+                        Icons.Outlined.Router, tr("Ruter", "Router"), if (!l.gwKnown) tr("ikke målt", "no data") else l.gwMs?.let { T.num(it, "ms") } ?: tr("svarer ikke", "no reply"),
                         if (!l.gwKnown) Grade.NONE else if (l.gwMs == null) Grade.BAD else Limits.router(l.gwMs),
                     ),
                     Hop(
-                        Icons.Outlined.SatelliteAlt, "Antenne",
-                        when { d == null -> "ikke lest"; !l.dishFresh -> "svarer ikke"; d.outage != null -> d.outage!!.text; else -> T.num(d.pingMs, "ms") },
+                        Icons.Outlined.SatelliteAlt, tr("Antenne", "Dish"),
+                        when { d == null -> tr("ikke lest", "not read"); !l.dishFresh -> tr("svarer ikke", "no reply"); d.outage != null -> d.outage!!.text; else -> T.num(d.pingMs, "ms") },
                         when { d == null -> Grade.NONE; !l.dishFresh || d.outage != null -> Grade.BAD; else -> Limits.ping(d.pingMs) },
                     ),
-                    Hop(Icons.Outlined.Public, "Internett", if (down) "svarer ikke" else T.num(l.net, "ms"), if (down) Grade.BAD else Limits.ping(l.net)),
+                    Hop(Icons.Outlined.Public, tr("Internett", "Internet"), if (down) tr("svarer ikke", "no reply") else T.num(l.net, "ms"), if (down) Grade.BAD else Limits.ping(l.net)),
                 )
             )
         }
 
-        card("Ping akkurat nå") {
-            LineChart(l.pings.map { Pt(it.first, it.second) }, "ms", 15_000, "Ping de siste minuttene", { clock.at(it) }, "Bra under" to 60f)
+        card(tr("Ping akkurat nå", "Ping right now")) {
+            LineChart(l.pings.map { Pt(it.first, it.second) }, "ms", 15_000, tr("Ping de siste minuttene", "Ping over the last few minutes"), { clock.at(it) }, tr("Bra under", "Good below") to 60f)
         }
 
-        card("Trafikk gjennom antennen") {
+        card(tr("Trafikk gjennom antennen", "Traffic through the dish")) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Tile("Ned", T.num(l.dish?.downMbps, "Mbit/s", 1)); Tile("Opp", T.num(l.dish?.upMbps, "Mbit/s", 1))
+                Tile(tr("Ned", "Down"), T.num(l.dish?.downMbps, "Mbit/s", 1)); Tile(tr("Opp", "Up"), T.num(l.dish?.upMbps, "Mbit/s", 1))
             }
-            Note("Det hele huset bruker akkurat nå. Kjør en fartstest for å se hva linja kan gi.")
+            Note(tr("Det hele huset bruker akkurat nå. Kjør en fartstest for å se hva linja kan gi.", "What the whole house is using right now. Run a speed test to see what the line can deliver."))
         }
 
-        card("Siste døgn") {
+        card(tr("Siste døgn", "Last 24 hours")) {
             val s = sum
-            if (s == null || !s.enough) Note("Kommer når det er målt i minst ti minutter.")
+            if (s == null || !s.enough) Note(tr("Kommer når det er målt i minst ti minutter.", "Appears after at least ten minutes of measuring."))
             else {
-                Fact("Oppetid", T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
-                Fact("Brudd på linja", if (s.outages.isEmpty()) "ingen" else "${s.outages.size}, ${T.duration(s.downtimeMs)}")
-                Fact("Pakketap", T.num(s.lossPct, "%", 1), Limits.loss(s.lossPct))
-                Fact("Målt", "${T.num(s.coveragePct, "%")} av døgnet")
+                Fact(tr("Oppetid", "Uptime"), T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
+                Fact(tr("Brudd på linja", "Line outages"), if (s.outages.isEmpty()) tr("ingen", "none") else "${s.outages.size}, ${T.duration(s.downtimeMs)}")
+                Fact(tr("Pakketap", "Packet loss"), T.num(s.lossPct, "%", 1), Limits.loss(s.lossPct))
+                Fact(tr("Målt", "Measured"), "${T.num(s.coveragePct, "%")} ${tr("av døgnet", "of the day")}")
             }
         }
 
         SpeedCard(l, m)
 
-        if (!always && !l.demo) card("Følg med hele døgnet") {
-            Note("Nå måler appen bare mens den er åpen. Slå på døgnmåling på enheten som står hjemme, helst et nettbrett på lader.")
-            Action("Slå på døgnmåling") { setAlways(true) }
+        if (!always && !l.demo) card(tr("Følg med hele døgnet", "Watch around the clock")) {
+            Note(tr("Nå måler appen bare mens den er åpen. Slå på døgnmåling på enheten som står hjemme, helst et nettbrett på lader.", "The app now measures only while it is open. Turn on 24/7 measuring on the device that stays at home, ideally a tablet on its charger."))
+            Action(tr("Slå på døgnmåling", "Turn on 24/7 measuring")) { setAlways(true) }
         }
     }
 }
 
-private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope.SpeedCard(l: Live, m: Monitor) = card("Fartstest") {
+private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope.SpeedCard(l: Live, m: Monitor) = card(tr("Fartstest", "Speed test")) {
     val last by dbState(m, l.rev, l.demo, null as Speed?) { it.speeds(0, Long.MAX_VALUE).firstOrNull() }
     if (l.speedPhase != null) {
         Tile(l.speedPhase, T.num(l.speedNow, "Mbit/s"))
         LinearProgressIndicator(Modifier.fillMaxWidth())
     } else {
         last?.let {
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { Tile("Ned", T.num(it.down, "Mbit/s")); Tile("Opp", T.num(it.up, "Mbit/s")) }
-            Note("Målt ${short.at(it.t)}")
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { Tile(tr("Ned", "Down"), T.num(it.down, "Mbit/s")); Tile(tr("Opp", "Up"), T.num(it.up, "Mbit/s")) }
+            Note(tr("Målt", "Measured") + " ${short.at(it.t)}")
         }
         l.speedError?.let { Note(it) }
-        Action("Test farten", enabled = l.mode == Mode.OK) { m.speedTest() }
-        Note("Én test bruker typisk 200 til 500 MB. Stå nær ruteren, ellers måler du Wi-Fi og ikke Starlink.")
+        Action(tr("Test farten", "Test the speed"), enabled = l.mode == Mode.OK) { m.speedTest() }
+        Note(tr("Én test bruker typisk 200 til 500 MB. Stå nær ruteren, ellers måler du Wi-Fi og ikke Starlink.", "One test typically uses 200 to 500 MB. Stay near the router, or you will measure Wi-Fi rather than Starlink."))
     }
 }
 
@@ -208,16 +212,16 @@ fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
     Cards(pad) {
         item(span = StaggeredGridItemSpan.FullLine) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1 to "Siste døgn", 7 to "7 dager", 30 to "30 dager").forEach { (d, n) -> FilterChip(days == d, { days = d }, { Text(n) }) }
-                if (brief > 0) FilterChip(shortOnes, { shortOnes = !shortOnes }, { Text("Vis $brief under 3 s") })
+                listOf(1 to tr("Siste døgn", "Last 24 h"), 7 to tr("7 dager", "7 days"), 30 to tr("30 dager", "30 days")).forEach { (d, n) -> FilterChip(days == d, { days = d }, { Text(n) }) }
+                if (brief > 0) FilterChip(shortOnes, { shortOnes = !shortOnes }, { Text(tr("Vis $brief under 3 s", "Show $brief under 3 s")) })
             }
         }
-        if (list.isEmpty()) card(null, full = true) { Note("Ingen brudd i perioden.") }
-        else card("Hvor feilen lå", full = true) {
+        if (list.isEmpty()) card(null, full = true) { Note(tr("Ingen brudd i perioden.", "No outages in this period.")) }
+        else card(tr("Hvor feilen lå", "Where the fault was"), full = true) {
             val groups = list.groupBy { it.cause }.entries.sortedByDescending { e -> e.value.sumOf { it.durationMs } }
-            groups.forEach { (k, v) -> Fact(k.title, "${v.size} brudd, ${T.duration(v.sumOf { it.durationMs })}") }
+            groups.forEach { (k, v) -> Fact(k.title, "${tr("${v.size} brudd", plural(v.size, "outage", "outages"))}, ${T.duration(v.sumOf { it.durationMs })}") }
             Note(groups.first().key.advice)
-            Action("Del bruddlogg til Excel", primary = false) { c.share("starlink-brudd.csv", "text/csv", T.csv(list)) }
+            Action(tr("Del bruddlogg til Excel", "Share outage log for Excel"), primary = false) { c.share(tr("starlink-brudd.csv", "starlink-outages.csv"), "text/csv", T.csv(list)) }
         }
         items(list, key = { it.id }) { o ->
             Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp)) {
@@ -225,11 +229,11 @@ fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
                     Text(o.cause.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                     Text(T.duration(o.durationMs), fontWeight = FontWeight.SemiBold)
                 }
-                Note(T.stamp(o.start) + (if (o.detail.isEmpty()) "" else ", ${o.detail}") + if (o.fromDish) ". Fra antennens egen logg" else "")
+                Note(T.stamp(o.start) + (if (o.detail.isEmpty()) "" else ", ${DishReason.show(o.detail)}") + if (o.fromDish) tr(". Fra antennens egen logg", ". From the dish's own log") else "")
             }
         }
-        if (events.isNotEmpty()) card("Hendelser på antennen", full = true) {
-            events.forEach { Text(it.title, fontWeight = FontWeight.Medium); Note("${short.at(it.t)}. ${it.text}") }
+        if (events.isNotEmpty()) card(tr("Hendelser på antennen", "Dish events"), full = true) {
+            events.forEach { Text(it.title.text, fontWeight = FontWeight.Medium); Note("${short.at(it.t)}. ${it.text.text}") }
         }
     }
 }
@@ -242,70 +246,70 @@ fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) {
     val usage by dbState(m, l.rev, l.demo, emptyList<Usage>()) { it.usage(14) }
     Cards(pad) {
         if (d == null) {
-            card("Ingen antenne funnet", full = true) {
-                Note("Koble enheten til Wi-Fi på Starlink-ruteren. Appen leser antennen på 192.168.100.1, uten innlogging, og kan ikke endre noe på den.")
-                if (!l.demo) Action("Se med demotall", primary = false) { m.setDemo(true) }
+            card(tr("Ingen antenne funnet", "No dish found"), full = true) {
+                Note(tr("Koble enheten til Wi-Fi på Starlink-ruteren. Appen leser antennen på 192.168.100.1, uten innlogging, og kan ikke endre noe på den.", "Connect this device to the Starlink router's Wi-Fi. The app reads the dish at 192.168.100.1 without logging in, and cannot change anything on it."))
+                if (!l.demo) Action(tr("Se med demotall", "View with demo data"), primary = false) { m.setDemo(true) }
             }
             return@Cards
         }
-        if (!l.dishFresh) card(null, full = true) { Note("Antennen svarer ikke akkurat nå. Tallene under er de siste som ble lest.") }
+        if (!l.dishFresh) card(null, full = true) { Note(tr("Antennen svarer ikke akkurat nå. Tallene under er de siste som ble lest.", "The dish is not replying right now. The figures below are the last ones read.")) }
 
-        card("Sikt mot himmelen") {
-            Fact("Hindret", T.num(d.obstructedPct, "%", 2), Limits.obstruction(d.obstructedPct))
+        card(tr("Sikt mot himmelen", "View of the sky")) {
+            Fact(tr("Hindret", "Obstructed"), T.num(d.obstructedPct, "%", 2), Limits.obstruction(d.obstructedPct))
             val h = d.obstructionValidS / 3600
-            if (h < 12) Note("Kartet er ikke ferdig: antennen har målt i ${T.duration((d.obstructionValidS * 1000).toLong())}. Vent til minst tolv timer før du konkluderer.")
+            if (h < 12) Note(T.duration((d.obstructionValidS * 1000).toLong()).let { t -> tr("Kartet er ikke ferdig: antennen har målt i $t. Vent til minst tolv timer før du konkluderer.", "The map is not finished: the dish has measured for $t. Wait at least twelve hours before drawing conclusions.") })
             l.map?.let {
                 SkyMap(it)
-                Note("Blått er fri sikt, rødt er hindret, tomt er ikke målt." + if (it.northUp) "" else " Antennen oppgir ikke hvor nord er i dette kartet.")
-            } ?: Note("Kartet er ikke hentet ennå.")
+                Note(tr("Blått er fri sikt, rødt er hindret, tomt er ikke målt.", "Blue is clear, red is obstructed, blank is not measured.") + if (it.northUp) "" else tr(" Antennen oppgir ikke hvor nord er i dette kartet.", " The dish does not say where north is on this map."))
+            } ?: Note(tr("Kartet er ikke hentet ennå.", "The map has not been fetched yet."))
         }
 
-        card("Monteringshjelp") {
+        card(tr("Monteringshjelp", "Mounting aid")) {
             val a = d.alignment()
-            if (a == null) Note("Antennen oppgir ikke ønsket retning.")
+            if (a == null) Note(tr("Antennen oppgir ikke ønsket retning.", "The dish does not give a preferred direction."))
             else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     TurnDial(a.turn, a.good, Modifier.size(110.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(if (a.good) Grade.GOOD else Grade.OK); Text(if (a.good) "  Retningen er god" else "  Bør justeres", fontWeight = FontWeight.SemiBold) }
-                        Text(if (abs(a.turn) <= 5) "Dreining: ingen nødvendig" else "Drei ${abs(a.turn).roundToInt()}° ${if (a.turn > 0) "med" else "mot"} klokka")
-                        Text(if (abs(a.tilt) <= 5) "Helling: ingen nødvendig" else "Pek ${abs(a.tilt).roundToInt()}° ${if (a.tilt > 0) "høyere" else "lavere"}")
+                        Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(if (a.good) Grade.GOOD else Grade.OK); Text(if (a.good) tr("  Retningen er god", "  Direction is good") else tr("  Bør justeres", "  Needs adjusting"), fontWeight = FontWeight.SemiBold) }
+                        Text(if (abs(a.turn) <= 5) tr("Dreining: ingen nødvendig", "Rotation: none needed") else tr("Drei", "Turn") + " ${abs(a.turn).roundToInt()}° ${if (a.turn > 0) tr("med klokka", "clockwise") else tr("mot klokka", "anticlockwise")}")
+                        Text(if (abs(a.tilt) <= 5) tr("Helling: ingen nødvendig", "Tilt: none needed") else tr("Pek", "Point") + " ${abs(a.tilt).roundToInt()}° ${if (a.tilt > 0) tr("høyere", "higher") else tr("lavere", "lower")}")
                     }
                 }
-                Note("Sett ovenfra. Oppdateres hvert annet sekund mens du justerer, men antennen kan bruke litt tid på å merke endringen. Inntil 5° avvik regnes som bra her.")
+                Note(tr("Sett ovenfra. Oppdateres hvert annet sekund mens du justerer, men antennen kan bruke litt tid på å merke endringen. Inntil 5° avvik regnes som bra her.", "Seen from above. Updates every two seconds while you adjust, but the dish may take a moment to notice the change. Up to 5° off counts as good here."))
             }
         }
 
         card("Status") {
-            if (d.alerts.isEmpty() && d.blocked == null) Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(Grade.GOOD); Text("  Ingen varsler fra antennen") }
-            d.blocked?.let { Fact("Linja er sperret", it, Grade.BAD) }
+            if (d.alerts.isEmpty() && d.blocked == null) Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(Grade.GOOD); Text(tr("  Ingen varsler fra antennen", "  No alerts from the dish")) }
+            d.blocked?.let { Fact(tr("Linja er sperret", "The line is blocked"), it.text, Grade.BAD) }
             d.alerts.forEach {
                 Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(if (it.serious) Grade.OK else Grade.NONE); Text("  ${it.title}", fontWeight = FontWeight.Medium) }
                 Note(it.advice)
             }
             HorizontalDivider()
-            d.gpsOk?.let { Fact("GPS", if (it) "${d.gpsSats ?: 0} satellitter" else "ikke funnet", if (it) Grade.GOOD else Grade.OK) }
-            if (d.signalLow) Fact("Signal", "svakt", Grade.OK) else d.signalOk?.let { Fact("Signal", if (it) "normalt" else "under det normale", if (it) Grade.GOOD else Grade.OK) }
-            d.ethernetMbps?.let { Fact("Kabel til ruter", "$it Mbit/s", if (it >= 1000) Grade.GOOD else Grade.OK) }
-            d.uptimeS?.let { Fact("På siden sist omstart", T.duration(it * 1000)) }
-            d.bootReason?.let { Fact("Sist startet på grunn av", it) }
+            d.gpsOk?.let { Fact("GPS", if (it) "${d.gpsSats ?: 0} ${tr("satellitter", "satellites")}" else tr("ikke funnet", "not found"), if (it) Grade.GOOD else Grade.OK) }
+            if (d.signalLow) Fact("Signal", tr("svakt", "weak"), Grade.OK) else d.signalOk?.let { Fact("Signal", if (it) tr("normalt", "normal") else tr("under det normale", "below normal"), if (it) Grade.GOOD else Grade.OK) }
+            d.ethernetMbps?.let { Fact(tr("Kabel til ruter", "Cable to router"), "$it Mbit/s", if (it >= 1000) Grade.GOOD else Grade.OK) }
+            d.uptimeS?.let { Fact(tr("På siden sist omstart", "Up since last restart"), T.duration(it * 1000)) }
+            d.bootReason?.let { Fact(tr("Sist startet på grunn av", "Last restarted because of"), it.text) }
         }
 
-        card("Strøm og data") {
-            Fact("Strømforbruk siste kvarter", T.num(l.watts, "W"))
-            l.watts?.let { Fact("Tilsvarer per måned", T.num(it * 24 * 30 / 1000, "kWh")) }
-            if (usage.isEmpty()) Note("Dataforbruk per dag kommer etter noen minutter med måling.")
+        card(tr("Strøm og data", "Power and data")) {
+            Fact(tr("Strømforbruk siste kvarter", "Power use, last 15 minutes"), T.num(l.watts, "W"))
+            l.watts?.let { Fact(tr("Tilsvarer per måned", "Equals per month"), T.num(it * 24 * 30 / 1000, "kWh")) }
+            if (usage.isEmpty()) Note(tr("Dataforbruk per dag kommer etter noen minutter med måling.", "Data use per day appears after a few minutes of measuring."))
             else {
                 BarChart(
-                    usage.reversed().map { Bar("${it.day.dayOfMonth}.", (it.down + it.up) / 1e9f, "${it.day.dayOfMonth}.${it.day.monthValue}: ${T.bytes(it.down)} ned, ${T.bytes(it.up)} opp") },
-                    "Dataforbruk per dag i GB",
+                    usage.reversed().map { Bar("${it.day.dayOfMonth}${tr(".", "")}", (it.down + it.up) / 1e9f, "${date(it.day)}: ${T.bytes(it.down)} ${tr("ned", "down")}, ${T.bytes(it.up)} ${tr("opp", "up")}") },
+                    tr("Dataforbruk per dag i GB", "Data use per day in GB"),
                 )
-                Note("GB per dag. Telles bare mens appen måler.")
+                Note(tr("GB per dag. Telles bare mens appen måler.", "GB per day. Counted only while the app is measuring."))
             }
         }
 
-        card("Om antennen") {
-            Fact("Modell", d.hardware.ifEmpty { "ukjent" }); Fact("Programvare", d.software.ifEmpty { "ukjent" }); d.bootCount?.let { Fact("Antall oppstarter", "$it") }
+        card(tr("Om antennen", "About the dish")) {
+            Fact(tr("Modell", "Model"), d.hardware.ifEmpty { tr("ukjent", "unknown") }); Fact(tr("Programvare", "Software"), d.software.ifEmpty { tr("ukjent", "unknown") }); d.bootCount?.let { Fact(tr("Antall oppstarter", "Number of restarts"), "$it") }
         }
     }
 }
@@ -324,7 +328,7 @@ private fun stats(db: Db, days: Int): StatData {
     val byHour: Map<Int, List<Minute>> = mm.groupBy { Instant.ofEpochMilli(it.t).atZone(zone).hour }
     val hours = List(24) { h ->
         val v = byHour[h].orEmpty().mapNotNull { it.ping }.takeIf { it.size >= 5 }?.let { Summary.median(it) }
-        Bar("%02d".format(h), v, "Kl. %02d: %s".format(h, T.num(v, "ms")))
+        Bar("%02d".format(h), v, tr("Kl. %02d: %s", "%02d:00: %s").format(h, T.num(v, "ms")))
     }
     val today = LocalDate.now()
     val old = db.minutes(now - 30 * DAY, now)
@@ -350,40 +354,40 @@ fun StatsScreen(l: Live, m: Monitor, pad: PaddingValues) {
     Cards(pad) {
         item(span = StaggeredGridItemSpan.FullLine) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1 to "Siste døgn", 7 to "7 dager", 30 to "30 dager").forEach { (d, n) -> FilterChip(days == d, { days = d }, { Text(n) }) }
+                listOf(1 to tr("Siste døgn", "Last 24 h"), 7 to tr("7 dager", "7 days"), 30 to tr("30 dager", "30 days")).forEach { (d, n) -> FilterChip(days == d, { days = d }, { Text(n) }) }
             }
         }
         val x = data ?: return@Cards
         val s = x.sum
-        card("Oppsummert") {
-            Fact("Oppetid", T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
+        card(tr("Oppsummert", "Summary")) {
+            Fact(tr("Oppetid", "Uptime"), T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
             Fact("Ping, median", T.num(s.ping, "ms"), Limits.ping(s.ping))
             Fact("Jitter, median", T.num(s.jitter, "ms"), Limits.jitter(s.jitter))
-            Fact("Pakketap utenom brudd", T.num(s.lossPct, "%", 1), Limits.loss(s.lossPct))
-            Fact("Fart ned, median", T.num(s.medianDown, "Mbit/s"))
-            Fact("Fart opp, median", T.num(s.medianUp, "Mbit/s"))
-            Note("Målt i ${T.duration(s.coveredMs)}, ${T.num(s.coveragePct, "%")} av perioden.")
+            Fact(tr("Pakketap utenom brudd", "Packet loss outside outages"), T.num(s.lossPct, "%", 1), Limits.loss(s.lossPct))
+            Fact(tr("Fart ned, median", "Download, median"), T.num(s.medianDown, "Mbit/s"))
+            Fact(tr("Fart opp, median", "Upload, median"), T.num(s.medianUp, "Mbit/s"))
+            Note(tr("Målt i ${T.duration(s.coveredMs)}, ${T.num(s.coveragePct, "%")} av perioden.", "Measured for ${T.duration(s.coveredMs)}, ${T.num(s.coveragePct, "%")} of the period."))
         }
-        card("Ping over tid (ms)") { LineChart(x.points, "ms", days * DAY / 240 * 3, "Ping over tid", { short.at(it) }, "Bra under" to 60f) }
-        card("Ping gjennom døgnet (ms)") { BarChart(x.hours, "Median ping for hver time i døgnet") }
-        card("Oppetid, siste 30 dager") {
-            Note(day?.let { (d, u) -> "${d.dayOfMonth}.${d.monthValue}: ${if (u == null) "for lite målt" else T.uptime(u)}" } ?: "Trykk på en dag for å lese av")
+        card(tr("Ping over tid (ms)", "Ping over time (ms)")) { LineChart(x.points, "ms", days * DAY / 240 * 3, tr("Ping over tid", "Ping over time"), { short.at(it) }, tr("Bra under", "Good below") to 60f) }
+        card(tr("Ping gjennom døgnet (ms)", "Ping by hour of day (ms)")) { BarChart(x.hours, tr("Median ping for hver time i døgnet", "Median ping for each hour of the day")) }
+        card(tr("Oppetid, siste 30 dager", "Uptime, last 30 days")) {
+            Note(day?.let { (d, u) -> "${date(d)}: ${if (u == null) tr("for lite målt", "not enough data") else T.uptime(u)}" } ?: tr("Trykk på en dag for å lese av", "Tap a day to read its value"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 x.days.forEach { p ->
                     val g = Limits.uptime(p.second)
                     val col = when (g) { Grade.GOOD -> t.good; Grade.OK -> t.warning; Grade.BAD -> t.critical; Grade.NONE -> t.grid }
                     Box(
                         Modifier.size(34.dp).background(col, RoundedCornerShape(4.dp)).clickable { day = p }
-                            .semantics { contentDescription = "${p.first.dayOfMonth}.${p.first.monthValue}: ${g.label}" },
+                            .semantics { contentDescription = "${date(p.first)}: ${g.label}" },
                         Alignment.Center,
                     ) { Text("${p.first.dayOfMonth}", style = MaterialTheme.typography.labelMedium, color = if (g == Grade.NONE) t.ink2 else if (g == Grade.OK) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White) }
                 }
             }
-            Note("Grønt: minst 99,5 %. Gult: minst 99 %. Rødt: lavere. Grått: for lite målt.")
+            Note(tr("Grønt: minst 99,5 %. Gult: minst 99 %. Rødt: lavere. Grått: for lite målt.", "Green: at least 99.5%. Yellow: at least 99%. Red: lower. Grey: not enough data."))
         }
-        card("Fartstester") {
-            if (s.speeds.isEmpty()) Note("Ingen tester i perioden.")
-            s.speeds.take(15).forEach { Fact(short.at(it.t), "${T.num(it.down)} ned, ${T.num(it.up)} opp") }
+        card(tr("Fartstester", "Speed tests")) {
+            if (s.speeds.isEmpty()) Note(tr("Ingen tester i perioden.", "No tests in this period."))
+            s.speeds.take(15).forEach { Fact(short.at(it.t), "${T.num(it.down)} ${tr("ned", "down")}, ${T.num(it.up)} ${tr("opp", "up")}") }
             if (s.speeds.isNotEmpty()) Note("Mbit/s")
         }
     }
@@ -407,20 +411,20 @@ fun TrialScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
     Cards(pad) {
         if (from == 0L) {
-            card("Test den nye linja", full = true) {
-                Note("Start testen når antennen er montert og koblet til. Appen måler hele perioden, og gir deg en rapport med oppetid, ping, fart, sikt og alle brudd.")
+            card(tr("Test den nye linja", "Test the new line"), full = true) {
+                Note(tr("Start testen når antennen er montert og koblet til. Appen måler hele perioden, og gir deg en rapport med oppetid, ping, fart, sikt og alle brudd.", "Start the test once the dish is mounted and connected. The app measures the whole period and gives you a report with uptime, ping, speed, view and every outage."))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(24 to "1 døgn", 72 to "3 døgn", 168 to "7 døgn").forEach { (h, n) -> FilterChip(hours == h, { hours = h; st.testHours = h }, { Text(n) }) }
+                    listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days")).forEach { (h, n) -> FilterChip(hours == h, { hours = h; st.testHours = h }, { Text(n) }) }
                 }
-                Toggle("Fartstest natt, dag og kveld", "Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn.", auto) { auto = it; st.autoSpeed = it }
-                Action("Start testen", enabled = l.dishKnown || st.anyNetwork) { start = System.currentTimeMillis(); st.testStart = start; setAlways(true); m.speedTest() }
-                if (!l.dishKnown) Note("Knappen blir aktiv når appen har funnet antennen.")
+                Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn.", "Three tests a day. Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
+                Action(tr("Start testen", "Start the test"), enabled = l.dishKnown || st.anyNetwork) { start = System.currentTimeMillis(); st.testStart = start; setAlways(true); m.speedTest() }
+                if (!l.dishKnown) Note(tr("Knappen blir aktiv når appen har funnet antennen.", "The button becomes active once the app has found the dish."))
             }
-            card("Slik får du en god test") {
-                Note("1. Sett opp Starlink i Starlink-appen først. Den trenger du til oppsettet.")
-                Note("2. Bruk Monteringshjelp under Antenne til retningen er god.")
-                Note("3. La et nettbrett stå på lader nær ruteren, og start testen der.")
-                Note("4. Vent minst tolv timer før du vurderer sikten. Kartet bygges mens satellittene passerer.")
+            card(tr("Slik får du en god test", "How to get a good test")) {
+                Note(tr("1. Sett opp Starlink i Starlink-appen først. Den trenger du til oppsettet.", "1. Set up Starlink in the Starlink app first. You need it for the setup."))
+                Note(tr("2. Bruk Monteringshjelp under Antenne til retningen er god.", "2. Use Mounting aid under Dish until the direction is good."))
+                Note(tr("3. La et nettbrett stå på lader nær ruteren, og start testen der.", "3. Leave a tablet charging near the router, and start the test there."))
+                Note(tr("4. Vent minst tolv timer før du vurderer sikten. Kartet bygges mens satellittene passerer.", "4. Wait at least twelve hours before judging the view. The map builds up as satellites pass."))
             }
             return@Cards
         }
@@ -431,38 +435,38 @@ fun TrialScreen(l: Live, m: Monitor, pad: PaddingValues) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GradeIcon(v, 40)
                 Column {
-                    Text(if (done || l.demo) "Resultat: ${v.label.lowercase()}" else "Så langt: ${v.label.lowercase()}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                    Note(if (done || l.demo) "Testen er ferdig." else "Ferdig ${short.at(end)}.")
+                    Text(if (done || l.demo) tr("Resultat", "Result") + ": ${v.label.lowercase()}" else tr("Så langt", "So far") + ": ${v.label.lowercase()}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                    Note(if (done || l.demo) tr("Testen er ferdig.", "The test is finished.") else tr("Ferdig", "Finishes") + " ${short.at(end)}.")
                 }
             }
             if (!done && !l.demo) LinearProgressIndicator({ (now - from).toFloat() / (end - from) }, Modifier.fillMaxWidth())
-            if (s.coveragePct < 80) Note("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.")
+            if (s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
         }
-        card("Målt mot grensene") {
-            Fact("Oppetid", T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
+        card(tr("Målt mot grensene", "Measured against the limits")) {
+            Fact(tr("Oppetid", "Uptime"), T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
             Fact("Ping", T.num(s.ping, "ms"), Limits.ping(s.ping))
             Fact("Jitter", T.num(s.jitter, "ms"), Limits.jitter(s.jitter))
-            Fact("Pakketap", T.num(s.lossPct, "%", 1), Limits.loss(s.lossPct))
-            Fact("Sikt hindret", T.num(l.dish?.obstructedPct, "%", 1), Limits.obstruction(l.dish?.obstructedPct))
-            Note("Det svakeste punktet avgjør. Bra er 99,5 % oppetid, ping under 60 ms, jitter under 30 ms, og høyst 1 % tap og hindring.")
+            Fact(tr("Pakketap", "Packet loss"), T.num(s.lossPct, "%", 1), Limits.loss(s.lossPct))
+            Fact(tr("Sikt hindret", "View obstructed"), T.num(l.dish?.obstructedPct, "%", 1), Limits.obstruction(l.dish?.obstructedPct))
+            Note(tr("Det svakeste punktet avgjør. Bra er 99,5 % oppetid, ping under 60 ms, jitter under 30 ms, og høyst 1 % tap og hindring.", "The weakest point decides. Good means 99.5% uptime, ping below 60 ms, jitter below 30 ms, and at most 1% loss and obstruction."))
         }
-        card("Holder linja til?") {
+        card(tr("Holder linja til?", "Is the line good enough?")) {
             s.fits().forEach { Fact(it.name, it.grade.label.lowercase(), it.grade) }
-            Note("Videomøte og film krever minst én fartstest i perioden.")
+            Note(tr("Videomøte og film krever minst én fartstest i perioden.", "Video calls and streaming need at least one speed test in the period."))
         }
-        card("Brudd og fart") {
-            Fact("Brudd på linja", "${s.outages.size}, ${T.duration(s.downtimeMs)}")
-            s.outages.maxByOrNull { it.durationMs }?.let { Fact("Lengste", "${T.duration(it.durationMs)}, ${it.cause.title.lowercase()}") }
-            Fact("Hjemme, ikke regnet med", "${s.homeOutages.size}")
-            Fact("Fart ned, median", T.num(s.medianDown, "Mbit/s")); Fact("Fart opp, median", T.num(s.medianUp, "Mbit/s"))
+        card(tr("Brudd og fart", "Outages and speed")) {
+            Fact(tr("Brudd på linja", "Line outages"), "${s.outages.size}, ${T.duration(s.downtimeMs)}")
+            s.outages.maxByOrNull { it.durationMs }?.let { Fact(tr("Lengste", "Longest"), "${T.duration(it.durationMs)}, ${it.cause.title.mid()}") }
+            Fact(tr("Hjemme, ikke regnet med", "At home, not counted"), "${s.homeOutages.size}")
+            Fact(tr("Fart ned, median", "Download, median"), T.num(s.medianDown, "Mbit/s")); Fact(tr("Fart opp, median", "Upload, median"), T.num(s.medianUp, "Mbit/s"))
         }
-        card("Rapport") {
-            Action("Del rapport") { c.share("starlink-testrapport.txt", "text/plain", (if (l.demo) "DEMOTALL, IKKE EKTE MÅLINGER\n\n" else "") + T.report(s, l.dish, st.name)) }
-            Action("Del bruddlogg til Excel", primary = false) { c.share("starlink-brudd.csv", "text/csv", T.csv(s.outages + s.homeOutages + s.dishOnly)) }
+        card(tr("Rapport", "Report")) {
+            Action(tr("Del rapport", "Share report")) { c.share(tr("starlink-testrapport.txt", "starlink-test-report.txt"), "text/plain", (if (l.demo) tr("DEMOTALL, IKKE EKTE MÅLINGER", "DEMO DATA, NOT REAL MEASUREMENTS") + "\n\n" else "") + T.report(s, l.dish, st.name)) }
+            Action(tr("Del bruddlogg til Excel", "Share outage log for Excel"), primary = false) { c.share(tr("starlink-brudd.csv", "starlink-outages.csv"), "text/csv", T.csv(s.outages + s.homeOutages + s.dishOnly)) }
             if (!l.demo) {
                 var ask by remember { mutableStateOf(false) }
-                Action("Avslutt og start på nytt", primary = false) { ask = true }
-                if (ask) Confirm("Avslutte testen?", "Målingene beholdes, men perioden nullstilles. Del rapporten først hvis du trenger den.", "Avslutt", { ask = false }) { st.testStart = 0; start = 0 }
+                Action(tr("Avslutt og start på nytt", "End and start over"), primary = false) { ask = true }
+                if (ask) Confirm(tr("Avslutte testen?", "End the test?"), tr("Målingene beholdes, men perioden nullstilles. Del rapporten først hvis du trenger den.", "Your measurements are kept, but the period is reset. Share the report first if you need it."), tr("Avslutt", "End"), { ask = false }) { st.testStart = 0; start = 0 }
             }
         }
     }
@@ -478,12 +482,12 @@ private fun Toggle(title: String, text: String, on: Boolean, change: (Boolean) -
 
 @Composable
 private fun Confirm(title: String, text: String, yes: String, close: () -> Unit, run: () -> Unit) = AlertDialog(
-    close, { TextButton({ close(); run() }) { Text(yes) } }, dismissButton = { TextButton(close) { Text("Avbryt") } }, title = { Text(title) }, text = { Text(text) },
+    close, { TextButton({ close(); run() }) { Text(yes) } }, dismissButton = { TextButton(close) { Text(tr("Avbryt", "Cancel")) } }, title = { Text(title) }, text = { Text(text) },
 )
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> Unit) {
+fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> Unit, setEnglish: (Boolean) -> Unit) {
     var look by remember { mutableStateOf(m.settings.look) }
     val st = m.settings
     var always by remember { mutableStateOf(st.alwaysOn) }
@@ -493,22 +497,29 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
     var ask by remember { mutableStateOf(false) }
     val setAlways = rememberAlwaysOn(m) { always = it }
     Cards(pad) {
-        card("Måling") {
-            Toggle("Mål hele døgnet", "Går videre når appen er lukket og etter omstart. Bruker strøm, så ha enheten på lader.", always, setAlways)
-            Toggle("Fartstest natt, dag og kveld", "Regn med 0,6 til 1,5 GB per døgn.", auto) { auto = it; st.autoSpeed = it }
-            Toggle("Mål også uten Starlink", "For å sammenligne med linja du har i dag. Slå av igjen når antennen er på plass.", any) { any = it; st.anyNetwork = it }
+        // Tittelen står på begge språk, så den kan finnes av en som har havnet på feil språk.
+        card("Språk / Language") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!Lang.english, { setEnglish(false) }, { Text("NO  Norsk") })
+                FilterChip(Lang.english, { setEnglish(true) }, { Text("EN  English") })
+            }
         }
-        card("Utseende") {
+        card(tr("Måling", "Measuring")) {
+            Toggle(tr("Mål hele døgnet", "Measure 24/7"), tr("Går videre når appen er lukket og etter omstart. Bruker strøm, så ha enheten på lader.", "Continues when the app is closed and after a restart. Uses power, so keep the device on its charger."), always, setAlways)
+            Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Regn med 0,6 til 1,5 GB per døgn.", "Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
+            Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("For å sammenligne med linja du har i dag. Slå av igjen når antennen er på plass.", "To compare with the line you have today. Turn it off again once the dish is in place."), any) { any = it; st.anyNetwork = it }
+        }
+        card(tr("Utseende", "Appearance")) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Look.entries.forEach { FilterChip(look == it, { look = it; setLook(it) }, { Text(it.title) }) } }
         }
-        card("Rapport") {
-            OutlinedTextField(name, { name = it.take(80); st.name = name }, Modifier.fillMaxWidth(), label = { Text("Navn på rapporten") }, singleLine = true)
+        card(tr("Rapport", "Report")) {
+            OutlinedTextField(name, { name = it.take(80); st.name = name }, Modifier.fillMaxWidth(), label = { Text(tr("Navn på rapporten", "Name on the report")) }, singleLine = true)
         }
-        card("Demo") { Toggle("Vis demotall", "Oppdiktede målinger i en egen database. De ekte tallene dine røres ikke.", l.demo) { m.setDemo(it) } }
-        card("Personvern") {
-            Note("Målingene blir på enheten. Appen har ingen konto, ingen sporing og ingen egen server. Den kobler seg bare til antennen, ruteren, 1.1.1.1 og 8.8.8.8, til Cloudflare når farten testes, og til GitHub for å se etter ny versjon. Serienummer og posisjon leses ikke fra antennen.")
-            Action("Slett alle målinger", primary = false) { ask = true }
-            if (ask) Confirm("Slette alle målinger?", "Brudd, statistikk og fartstester på denne enheten blir borte for godt.", "Slett", { ask = false }) { m.clearAll() }
+        card("Demo") { Toggle(tr("Vis demotall", "Show demo data"), tr("Oppdiktede målinger i en egen database. De ekte tallene dine røres ikke.", "Made-up measurements in a separate database. Your real figures are not touched."), l.demo) { m.setDemo(it) } }
+        card(tr("Personvern", "Privacy")) {
+            Note(tr("Målingene blir på enheten. Appen har ingen konto, ingen sporing og ingen egen server. Den kobler seg bare til antennen, ruteren, 1.1.1.1 og 8.8.8.8, til Cloudflare når farten testes, og til GitHub for å se etter ny versjon. Serienummer og posisjon leses ikke fra antennen.", "Measurements stay on this device. The app has no account, no tracking and no server of its own. It connects only to the dish, the router, 1.1.1.1 and 8.8.8.8, to Cloudflare for speed tests, and to GitHub to check for new versions. The serial number and position are not read from the dish."))
+            Action(tr("Slett alle målinger", "Delete all measurements"), primary = false) { ask = true }
+            if (ask) Confirm(tr("Slette alle målinger?", "Delete all measurements?"), tr("Brudd, statistikk og fartstester på denne enheten blir borte for godt.", "Outages, statistics and speed tests on this device will be gone for good."), tr("Slett", "Delete"), { ask = false }) { m.clearAll() }
         }
     }
 }

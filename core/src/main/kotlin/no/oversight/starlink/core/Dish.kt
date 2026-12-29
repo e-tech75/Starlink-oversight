@@ -3,67 +3,79 @@ package no.oversight.starlink.core
 import kotlin.math.abs
 
 /** Hvor feilen ligger. Rekkefølgen lagres ikke, bare navnet. */
-enum class Cause(val title: String, val where: String, val advice: String) {
-    OBSTRUCTED("Hindring i sikten", "Antennen", "Noe står i veien for antennen. Se sikten i kartet under Antenne, og flytt eller løft den."),
-    STARLINK_NET("Starlink-nettet", "Starlink", "Antennen mistet kontakten med satellitt eller bakkestasjon. Korte utfall er vanlige. Dokumenter dem hvis de kommer ofte."),
-    DISH("Antennen", "Antennen", "Antennen startet på nytt, sov eller var uten strøm. Sjekk strøm og kabel hvis det gjentar seg."),
-    ROUTER("Ruteren", "Hjemme", "Ruteren svarte ikke. Sjekk strømmen til ruteren, og avstanden til enheten."),
-    BEYOND("Utenfor antennen", "Starlink", "Antennen meldte ingen feil, men internett svarte ikke. Feilen lå trolig lenger ut i nettet."),
-    WIFI("Enheten mistet nettverket", "Hjemme", "Denne enheten mistet Wi-Fi, eller ruteren var uten strøm. Regnes ikke som brudd på linja."),
-    UNKNOWN("Ukjent årsak", "Ukjent", "Årsaken kunne ikke slås fast.");
+enum class Cause(private val names: Words, private val help: Words) {
+    OBSTRUCTED("Hindring i sikten" en "Obstructed view", "Noe står i veien for antennen. Se sikten i kartet under Antenne, og flytt eller løft den." en "Something is in the way of the dish. Check the sky map under Dish, then move or raise it."),
+    STARLINK_NET("Starlink-nettet" en "Starlink network", "Antennen mistet kontakten med satellitt eller bakkestasjon. Korte utfall er vanlige. Dokumenter dem hvis de kommer ofte." en "The dish lost contact with a satellite or ground station. Short dropouts are normal. Document them if they happen often."),
+    DISH("Antennen" en "Dish", "Antennen startet på nytt, sov eller var uten strøm. Sjekk strøm og kabel hvis det gjentar seg." en "The dish restarted, was asleep or had no power. Check the power and cable if it keeps happening."),
+    ROUTER("Ruteren" en "Router", "Ruteren svarte ikke. Sjekk strømmen til ruteren, og avstanden til enheten." en "The router did not respond. Check its power, and how far away this device is."),
+    BEYOND("Utenfor antennen" en "Beyond the dish", "Antennen meldte ingen feil, men internett svarte ikke. Feilen lå trolig lenger ut i nettet." en "The dish reported no fault, but the internet did not respond. The fault was probably further out in the network."),
+    WIFI("Enheten mistet nettverket" en "Device lost its network", "Denne enheten mistet Wi-Fi, eller ruteren var uten strøm. Regnes ikke som brudd på linja." en "This device lost Wi-Fi, or the router had no power. Not counted as a line outage."),
+    UNKNOWN("Ukjent årsak" en "Unknown cause", "Årsaken kunne ikke slås fast." en "The cause could not be determined.");
+
+    val title get() = names.text
+    val advice get() = help.text
 
     /** Teller med når linja skal bedømmes. */
     val countsForLine get() = this != WIFI && this != ROUTER
 }
 
 /** Antennens egne årsakskoder, med forklaring og gruppe. */
-enum class DishReason(val code: Int, val text: String, val cause: Cause) {
-    UNKNOWN(0, "ukjent årsak", Cause.UNKNOWN),
-    BOOTING(1, "antennen starter", Cause.DISH),
-    STOWED(2, "antennen er parkert", Cause.DISH),
-    THERMAL_SHUTDOWN(3, "antennen er for varm", Cause.DISH),
-    NO_SCHEDULE(4, "ingen tildelt satellitt", Cause.STARLINK_NET),
-    NO_SATS(5, "ingen satellitt i sikte", Cause.STARLINK_NET),
-    OBSTRUCTED(6, "sikten er hindret", Cause.OBSTRUCTED),
-    NO_DOWNLINK(7, "mistet signalet fra satellitten", Cause.STARLINK_NET),
-    NO_PINGS(8, "ikke svar fra bakkestasjonen", Cause.STARLINK_NET),
-    ACTUATOR_ACTIVITY(9, "antennen beveger seg", Cause.DISH),
-    CABLE_TEST(10, "antennen tester kabelen", Cause.DISH),
-    SLEEPING(11, "antennen sover", Cause.DISH),
-    SKY_SEARCH(13, "antennen leter etter satellitter", Cause.STARLINK_NET),
-    INHIBIT_RF(14, "senderen er slått av", Cause.DISH);
+enum class DishReason(val code: Int, private val words: Words, val cause: Cause) {
+    UNKNOWN(0, "ukjent årsak" en "unknown cause", Cause.UNKNOWN),
+    BOOTING(1, "antennen starter" en "the dish is starting", Cause.DISH),
+    STOWED(2, "antennen er parkert" en "the dish is stowed", Cause.DISH),
+    THERMAL_SHUTDOWN(3, "antennen er for varm" en "the dish is too hot", Cause.DISH),
+    NO_SCHEDULE(4, "ingen tildelt satellitt" en "no satellite assigned", Cause.STARLINK_NET),
+    NO_SATS(5, "ingen satellitt i sikte" en "no satellite in view", Cause.STARLINK_NET),
+    OBSTRUCTED(6, "sikten er hindret" en "the view is obstructed", Cause.OBSTRUCTED),
+    NO_DOWNLINK(7, "mistet signalet fra satellitten" en "lost the satellite signal", Cause.STARLINK_NET),
+    NO_PINGS(8, "ikke svar fra bakkestasjonen" en "no reply from the ground station", Cause.STARLINK_NET),
+    ACTUATOR_ACTIVITY(9, "antennen beveger seg" en "the dish is moving", Cause.DISH),
+    CABLE_TEST(10, "antennen tester kabelen" en "the dish is testing the cable", Cause.DISH),
+    SLEEPING(11, "antennen sover" en "the dish is asleep", Cause.DISH),
+    SKY_SEARCH(13, "antennen leter etter satellitter" en "the dish is searching for satellites", Cause.STARLINK_NET),
+    INHIBIT_RF(14, "senderen er slått av" en "the transmitter is off", Cause.DISH);
+
+    val text get() = words.text
+    /** Det som lagres. Alltid det samme, uansett språk. */
+    val key get() = words.no
 
     companion object {
+        /** Teksten til en lagret nøkkel, på valgt språk. */
+        fun show(key: String) = entries.firstOrNull { it.key == key }?.text ?: key
         fun of(code: Long) = entries.firstOrNull { it.code.toLong() == code } ?: UNKNOWN
     }
 }
 
-enum class DishAlert(val nr: Int, val title: String, val advice: String, val serious: Boolean = true) {
-    MOTORS_STUCK(1, "Motoren sitter fast", "Se etter is eller noe som sperrer for bevegelsen."),
-    THERMAL_SHUTDOWN(2, "Antennen er for varm", "Den har slått seg av, og starter selv når den er kjølt ned."),
-    THERMAL_THROTTLE(3, "Antennen kjøler seg ned", "Den går saktere til temperaturen er lavere."),
-    UNEXPECTED_LOCATION(4, "Uventet plassering", "Antennen står et annet sted enn abonnementet tilsier. Oppdater adressen i Starlink-appen."),
-    MAST(5, "Festet står ikke i lodd", "Rett opp festet, så finner antennen satellittene lettere."),
-    SLOW_ETHERNET(6, "Treg kabel", "Sjekk pluggene og kabelen mellom antennen og ruteren."),
-    INSTALL_PENDING(8, "Oppdatering venter", "Den installeres av seg selv, som regel om natta.", false),
-    HEATING(9, "Snøsmelting er på", "Antennen bruker mer strøm så lenge den varmer.", false),
-    PSU_HOT(10, "Strømforsyningen er varm", "Sørg for luft rundt strømforsyningen."),
-    POWER_SAVE(11, "Strømsparing", "Antennen hviler etter planen du har satt.", false),
-    LOW_MOTOR_CURRENT(16, "Motoren får lite strøm", "Sjekk kabelen og strømforsyningen."),
-    LOW_SIGNAL(17, "Svakere signal enn ventet", "Se etter snø, vann eller noe som står i veien."),
-    SLOW_ETHERNET_100(18, "Kabelen går bare i 100 Mbit/s", "Sjekk pluggene og kabelen. Farten kan ikke bli høyere slik det er nå."),
-    MAP_RESET(19, "Hindringskartet er nullstilt", "Antennen måler sikten på nytt. Det tar noen timer.", false),
-    WATER_DISH(20, "Vann i antennen", "Se etter skader og vann i kontakten. Kontakt Starlink hvis varselet blir stående."),
-    WATER_ROUTER(21, "Vann i ruteren", "Koble fra strømmen, og la ruteren tørke."),
-    PSU_PORT_SLOW(22, "Treg port mot ruteren", "Prøv en annen kabel mellom strømforsyningen og ruteren."),
-    NO_ETHERNET(23, "Ingen kabelforbindelse", "Sjekk at kabelen sitter i begge ender.");
+enum class DishAlert(val nr: Int, val names: Words, val help: Words, val serious: Boolean = true) {
+    MOTORS_STUCK(1, "Motoren sitter fast" en "Motor stuck", "Se etter is eller noe som sperrer for bevegelsen." en "Look for ice or anything blocking its movement."),
+    THERMAL_SHUTDOWN(2, "Antennen er for varm" en "Dish too hot", "Den har slått seg av, og starter selv når den er kjølt ned." en "It has shut down, and restarts by itself once it has cooled."),
+    THERMAL_THROTTLE(3, "Antennen kjøler seg ned" en "Dish cooling down", "Den går saktere til temperaturen er lavere." en "It runs slower until the temperature drops."),
+    UNEXPECTED_LOCATION(4, "Uventet plassering" en "Unexpected location", "Antennen står et annet sted enn abonnementet tilsier. Oppdater adressen i Starlink-appen." en "The dish is not where the subscription says it should be. Update the address in the Starlink app."),
+    MAST(5, "Festet står ikke i lodd" en "Mount is not level", "Rett opp festet, så finner antennen satellittene lettere." en "Straighten the mount so the dish finds satellites more easily."),
+    SLOW_ETHERNET(6, "Treg kabel" en "Slow cable", "Sjekk pluggene og kabelen mellom antennen og ruteren." en "Check the plugs and the cable between the dish and the router."),
+    INSTALL_PENDING(8, "Oppdatering venter" en "Update pending", "Den installeres av seg selv, som regel om natta." en "It installs by itself, usually at night.", false),
+    HEATING(9, "Snøsmelting er på" en "Snow melt is on", "Antennen bruker mer strøm så lenge den varmer." en "The dish uses more power while it is heating.", false),
+    PSU_HOT(10, "Strømforsyningen er varm" en "Power supply is hot", "Sørg for luft rundt strømforsyningen." en "Make sure there is air around the power supply."),
+    POWER_SAVE(11, "Strømsparing" en "Power saving", "Antennen hviler etter planen du har satt." en "The dish is resting on the schedule you set.", false),
+    LOW_MOTOR_CURRENT(16, "Motoren får lite strøm" en "Motor current is low", "Sjekk kabelen og strømforsyningen." en "Check the cable and the power supply."),
+    LOW_SIGNAL(17, "Svakere signal enn ventet" en "Weaker signal than expected", "Se etter snø, vann eller noe som står i veien." en "Look for snow, water or anything in the way."),
+    SLOW_ETHERNET_100(18, "Kabelen går bare i 100 Mbit/s" en "Cable runs at only 100 Mbit/s", "Sjekk pluggene og kabelen. Farten kan ikke bli høyere slik det er nå." en "Check the plugs and the cable. The speed cannot go higher as it is now."),
+    MAP_RESET(19, "Hindringskartet er nullstilt" en "Obstruction map was reset", "Antennen måler sikten på nytt. Det tar noen timer." en "The dish is measuring its view again. This takes a few hours.", false),
+    WATER_DISH(20, "Vann i antennen" en "Water in the dish", "Se etter skader og vann i kontakten. Kontakt Starlink hvis varselet blir stående." en "Look for damage and water in the connector. Contact Starlink if the alert stays on."),
+    WATER_ROUTER(21, "Vann i ruteren" en "Water in the router", "Koble fra strømmen, og la ruteren tørke." en "Unplug the power and let the router dry."),
+    PSU_PORT_SLOW(22, "Treg port mot ruteren" en "Slow port to the router", "Prøv en annen kabel mellom strømforsyningen og ruteren." en "Try another cable between the power supply and the router."),
+    NO_ETHERNET(23, "Ingen kabelforbindelse" en "No cable connection", "Sjekk at kabelen sitter i begge ender." en "Check that the cable is plugged in at both ends.");
+
+    val title get() = names.text
+    val advice get() = help.text
 }
 
 data class DishStatus(
     val hardware: String = "",
     val software: String = "",
     val bootCount: Int? = null,
-    val bootReason: String? = null,
+    val bootReason: Words? = null,
     val uptimeS: Long? = null,
     val pingMs: Float? = null,
     val lossPct: Float = 0f,
@@ -75,7 +87,7 @@ data class DishStatus(
     /** Hvor lenge antennen har målt sikten. */
     val obstructionValidS: Float = 0f,
     val alerts: List<DishAlert> = emptyList(),
-    val blocked: String? = null,
+    val blocked: Words? = null,
     val ethernetMbps: Int? = null,
     val gpsOk: Boolean? = null,
     val gpsSats: Int? = null,
@@ -146,15 +158,15 @@ object DishParser {
     private const val LEAP = 18L
 
     private val bootReasons = mapOf(
-        2L to "strømmen ble slått av og på", 3L to "omstart bestilt fra appen eller Starlink", 4L to "programvareoppdatering",
-        5L to "nye innstillinger", 6L to "antennen startet seg selv på nytt etter en feil", 9L to "programvaren krasjet",
-        13L to "programvaren hang seg", 14L to "antennen startet seg selv på nytt etter en feil", 15L to "antennen hang seg",
+        2L to ("strømmen ble slått av og på" en "the power was cycled"), 3L to ("omstart bestilt fra appen eller Starlink" en "restart requested from the app or by Starlink"), 4L to ("programvareoppdatering" en "software update"),
+        5L to ("nye innstillinger" en "new settings"), 6L to ("antennen startet seg selv på nytt etter en feil" en "the dish restarted itself after a fault"), 9L to ("programvaren krasjet" en "the software crashed"),
+        13L to ("programvaren hang seg" en "the software froze"), 14L to ("antennen startet seg selv på nytt etter en feil" en "the dish restarted itself after a fault"), 15L to ("antennen hang seg" en "the dish froze"),
     )
     private val blocks = mapOf(
-        2L to "ikke noe aktivt abonnement", 3L to "for langt fra adressen i abonnementet", 4L to "til havs uten riktig abonnement",
-        6L to "landet er sperret", 7L to "datakvoten er brukt opp", 8L to "området er stengt", 10L to "roaming er begrenset",
-        11L to "antennen vet ikke hvor den er", 12L to "kontoen er stengt", 13L to "programvaren er for gammel",
-        14L to "beveger seg for fort for abonnementet", 16L to "området er sperret", 17L to "utenfor hjemområdet",
+        2L to ("ikke noe aktivt abonnement" en "no active subscription"), 3L to ("for langt fra adressen i abonnementet" en "too far from the subscription address"), 4L to ("til havs uten riktig abonnement" en "at sea without the right subscription"),
+        6L to ("landet er sperret" en "the country is blocked"), 7L to ("datakvoten er brukt opp" en "the data allowance is used up"), 8L to ("området er stengt" en "the area is closed"), 10L to ("roaming er begrenset" en "roaming is restricted"),
+        11L to ("antennen vet ikke hvor den er" en "the dish does not know where it is"), 12L to ("kontoen er stengt" en "the account is closed"), 13L to ("programvaren er for gammel" en "the software is too old"),
+        14L to ("beveger seg for fort for abonnementet" en "moving too fast for the subscription"), 16L to ("området er sperret" en "the area is blocked"), 17L to ("utenfor hjemområdet" en "outside the home area"),
     )
 
     private fun clean(b: ByteArray) =

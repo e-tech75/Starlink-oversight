@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Text as T
 import java.io.File
+import no.oversight.starlink.core.tr
 
 /** Tar vare på feilen når appen stopper, så den kan leses på enheten. Ingenting sendes av seg selv. */
 object Crash {
@@ -53,10 +54,10 @@ fun CrashScreen(text: String, retry: () -> Unit) {
         Modifier.fillMaxSize().sky(Grade.NONE).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         Arrangement.spacedBy(14.dp),
     ) {
-        Text("Appen stoppet sist", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Note("Målingene dine er trygge. Del feilmeldingen med den som lager appen, så kan feilen rettes. Den inneholder modell, Android-versjon og hva appen holdt på med.")
-        Action("Prøv igjen", onClick = retry)
-        Action("Del feilmeldingen", primary = false) { c.share("starlink-feil.txt", "text/plain", text) }
+        Text(tr("Appen stoppet sist", "The app stopped last time"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Note(tr("Målingene dine er trygge. Del feilmeldingen med den som lager appen, så kan feilen rettes. Den inneholder modell, Android-versjon og hva appen holdt på med.", "Your measurements are safe. Share the error report with the app's developer so it can be fixed. It contains the model, Android version and what the app was doing."))
+        Action(tr("Prøv igjen", "Try again"), onClick = retry)
+        Action(tr("Del feilmeldingen", "Share error report"), primary = false) { c.share(tr("starlink-feil.txt", "starlink-error.txt"), "text/plain", text) }
         SelectionContainer { Text(text, Modifier.fillMaxWidth().glass().padding(16.dp), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
     }
 }

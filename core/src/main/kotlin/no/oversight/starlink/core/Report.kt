@@ -1,11 +1,15 @@
 package no.oversight.starlink.core
 
+import java.text.DecimalFormatSymbols
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-enum class Grade(val label: String) { GOOD("Bra"), OK("Greit"), BAD("Ikke bra"), NONE("For lite målt") }
+enum class Grade(private val words: Words) {
+    GOOD("Bra" en "Good"), OK("Greit" en "Fair"), BAD("Ikke bra" en "Poor"), NONE("For lite målt" en "Not enough data");
+    val label get() = words.text
+}
 
 /** Grensene for bra og greit. Hentet fra Linjevakt (MIT), se NOTICE.md. */
 object Limits {
@@ -49,9 +53,9 @@ data class Summary(
     fun fits(): List<Fit> {
         fun worst(vararg g: Grade) = if (g.any { it == Grade.NONE } || !enough) Grade.NONE else g.maxBy { it.ordinal }
         return listOf(
-            Fit("Videomøte", worst(Limits.low(ping, 100f, 200f), Limits.low(jitter, 30f, 50f), Limits.low(lossPct, 2f, 5f), Limits.high(medianUp, 3f, 1.5f))),
-            Fit("Spill", worst(Limits.low(ping, 50f, 100f), Limits.low(jitter, 15f, 30f), Limits.low(lossPct, 1f, 2f))),
-            Fit("Film i 4K", worst(Limits.high(medianDown, 25f, 8f), Limits.low(lossPct, 5f, 10f))),
+            Fit(tr("Videomøte", "Video calls"), worst(Limits.low(ping, 100f, 200f), Limits.low(jitter, 30f, 50f), Limits.low(lossPct, 2f, 5f), Limits.high(medianUp, 3f, 1.5f))),
+            Fit(tr("Spill", "Gaming"), worst(Limits.low(ping, 50f, 100f), Limits.low(jitter, 15f, 30f), Limits.low(lossPct, 1f, 2f))),
+            Fit(tr("Film i 4K", "4K streaming"), worst(Limits.high(medianDown, 25f, 8f), Limits.low(lossPct, 5f, 10f))),
         )
     }
 
@@ -86,68 +90,74 @@ data class Summary(
 }
 
 object Text {
-    private val NO = Locale.forLanguageTag("nb-NO")
     fun stamp(t: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-        DateTimeFormatter.ofPattern("d. MMM HH:mm:ss", NO).format(Instant.ofEpochMilli(t).atZone(zone))
+        DateTimeFormatter.ofPattern("d. MMM HH:mm:ss", Lang.locale).format(Instant.ofEpochMilli(t).atZone(zone))
 
     fun day(t: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-        DateTimeFormatter.ofPattern("d. MMM yyyy HH:mm", NO).format(Instant.ofEpochMilli(t).atZone(zone))
+        DateTimeFormatter.ofPattern("d. MMM yyyy HH:mm", Lang.locale).format(Instant.ofEpochMilli(t).atZone(zone))
 
     fun duration(ms: Long): String {
         val s = (ms + 500) / 1000
         return when {
             s < 60 -> "$s s"
             s < 3600 -> "${s / 60} min" + if (s % 60 > 0) " ${s % 60} s" else ""
-            s < 86_400 -> "${s / 3600} t" + if (s / 60 % 60 > 0) " ${s / 60 % 60} min" else ""
-            else -> "${s / 86_400} d" + if (s / 3600 % 24 > 0) " ${s / 3600 % 24} t" else ""
+            s < 86_400 -> "${s / 3600} ${tr("t", "h")}" + if (s / 60 % 60 > 0) " ${s / 60 % 60} min" else ""
+            else -> "${s / 86_400} d" + if (s / 3600 % 24 > 0) " ${s / 3600 % 24} ${tr("t", "h")}" else ""
         }
     }
 
     fun num(v: Float?, unit: String = "", decimals: Int = 0): String =
-        if (v == null) "ikke målt" else String.format(NO, "%.${decimals}f", v) + if (unit.isEmpty()) "" else " $unit"
+        if (v == null) tr("ikke målt", "not measured") else String.format(Lang.locale, "%.${decimals}f", v) + if (unit.isEmpty()) "" else if (unit == "%") tr(" %", "%") else " $unit"
 
     /** Avrundes ned, så 99,996 % aldri vises som 100 %. */
-    fun uptime(v: Float?): String = if (v == null) "ikke målt" else String.format(NO, "%.2f %%", Math.floor(v * 100.0) / 100)
+    fun uptime(v: Float?): String = if (v == null) tr("ikke målt", "not measured") else String.format(Lang.locale, tr("%.2f %%", "%.2f%%"), Math.floor(v * 100.0) / 100)
 
-    fun bytes(b: Long): String = if (b >= 1_000_000_000) String.format(NO, "%.1f GB", b / 1e9) else String.format(NO, "%.0f MB", b / 1e6)
+    fun bytes(b: Long): String = if (b >= 1_000_000_000) String.format(Lang.locale, "%.1f GB", b / 1e9) else String.format(Lang.locale, "%.0f MB", b / 1e6)
 
     fun report(s: Summary, dish: DishStatus?, name: String, zone: ZoneId = ZoneId.systemDefault()): String = buildString {
-        appendLine("STARLINK: TESTRAPPORT")
-        if (name.isNotBlank()) appendLine("Utarbeidet av: $name")
-        appendLine("Periode: ${day(s.from, zone)} til ${day(s.to, zone)}")
-        appendLine("Målt: ${duration(s.coveredMs)} (${num(s.coveragePct, "%")} av perioden)")
+        appendLine(tr("STARLINK: TESTRAPPORT", "STARLINK: TEST REPORT"))
+        if (name.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $name")
+        appendLine(tr("Periode", "Period") + ": ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
+        appendLine(tr("Målt", "Measured") + ": ${duration(s.coveredMs)} (${num(s.coveragePct, "%")} ${tr("av perioden", "of the period")})")
         appendLine()
-        appendLine("Vurdering: ${s.verdict(dish?.obstructedPct).label}")
-        appendLine("Oppetid: ${uptime(s.uptimePct)}")
-        appendLine("Ping: ${num(s.ping, "ms")} (95 % av minuttene under ${num(s.pingP95, "ms")})")
+        appendLine(tr("Vurdering", "Verdict") + ": ${s.verdict(dish?.obstructedPct).label}")
+        appendLine(tr("Oppetid", "Uptime") + ": ${uptime(s.uptimePct)}")
+        appendLine("Ping: ${num(s.ping, "ms")} (${tr("95 % av minuttene under", "95% of minutes below")} ${num(s.pingP95, "ms")})")
         appendLine("Jitter: ${num(s.jitter, "ms")}")
-        appendLine("Pakketap utenom brudd: ${num(s.lossPct, "%", 1)}")
-        appendLine("Fart, median av ${s.speeds.size} tester: ${num(s.medianDown, "Mbit/s")} ned, ${num(s.medianUp, "Mbit/s")} opp")
+        appendLine(tr("Pakketap utenom brudd", "Packet loss outside outages") + ": ${num(s.lossPct, "%", 1)}")
+        appendLine(tr("Fart, median av ${s.speeds.size} tester", "Speed, median of ${s.speeds.size} tests") + ": ${num(s.medianDown, "Mbit/s")} ${tr("ned", "down")}, ${num(s.medianUp, "Mbit/s")} ${tr("opp", "up")}")
         dish?.let {
-            appendLine("Sikt hindret: ${num(it.obstructedPct, "%", 1)}")
-            appendLine("Antenne: ${it.hardware}, programvare ${it.software}")
+            appendLine(tr("Sikt hindret", "Obstructed") + ": ${num(it.obstructedPct, "%", 1)}")
+            appendLine(tr("Antenne: ${it.hardware}, programvare ${it.software}", "Dish: ${it.hardware}, software ${it.software}"))
         }
         appendLine()
         s.fits().forEach { appendLine("${it.name}: ${it.grade.label}") }
         appendLine()
-        appendLine("Brudd på linja: ${s.outages.size}, til sammen ${duration(s.downtimeMs)}")
+        appendLine(tr("Brudd på linja: ${s.outages.size}, til sammen", "Line outages: ${s.outages.size}, in total") + " ${duration(s.downtimeMs)}")
         s.outages.sortedByDescending { it.durationMs }.take(20).forEach {
-            appendLine("${stamp(it.start, zone)}  ${duration(it.durationMs)}  ${it.cause.title}${if (it.detail.isEmpty()) "" else " (${it.detail})"}")
+            appendLine("${stamp(it.start, zone)}  ${duration(it.durationMs)}  ${it.cause.title}${if (it.detail.isEmpty()) "" else " (${DishReason.show(it.detail)})"}")
         }
-        if (s.outages.size > 20) appendLine("De 20 lengste er vist. Resten ligger i CSV-fila.")
-        if (s.homeOutages.isNotEmpty()) appendLine("Brudd hjemme (ruter eller Wi-Fi), ikke regnet med: ${s.homeOutages.size}")
-        if (s.dishOnly.isNotEmpty()) appendLine("Brudd bare antennen loggførte, ikke regnet med: ${s.dishOnly.size}")
+        if (s.outages.size > 20) appendLine(tr("De 20 lengste er vist. Resten ligger i CSV-fila.", "The 20 longest are shown. The rest are in the CSV file."))
+        if (s.homeOutages.isNotEmpty()) appendLine(tr("Brudd hjemme (ruter eller Wi-Fi), ikke regnet med", "Outages at home (router or Wi-Fi), not counted") + ": ${s.homeOutages.size}")
+        if (s.dishOnly.isNotEmpty()) appendLine(tr("Brudd bare antennen loggførte, ikke regnet med", "Outages only the dish logged, not counted") + ": ${s.dishOnly.size}")
     }
 
-    fun csv(outages: List<Outage>, zone: ZoneId = ZoneId.systemDefault()): String = buildString {
-        val f = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-        append('\uFEFF').append("Start;Slutt;Sekunder;Årsak;Detalj;Kilde\r\n")
+    /**
+     * Excel velger skilletegn etter regionen på maskinen, ikke etter språket i appen.
+     * Der desimaltegnet er komma, skilles feltene med semikolon.
+     */
+    fun csv(outages: List<Outage>, zone: ZoneId = ZoneId.systemDefault(), comma: Boolean = DecimalFormatSymbols.getInstance().decimalSeparator == ','): String = buildString {
+        val f = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
+        val sep = if (comma) ";" else ","
+        fun row(vararg v: String) = append(v.joinToString(sep)).append("\r\n")
+        append('\uFEFF')
+        row("Start", tr("Slutt", "End"), tr("Sekunder", "Seconds"), tr("Årsak", "Cause"), tr("Detalj", "Detail"), tr("Kilde", "Source"))
         outages.sortedBy { it.start }.forEach {
-            append(f.format(Instant.ofEpochMilli(it.start).atZone(zone))).append(';')
-            append(f.format(Instant.ofEpochMilli(it.end).atZone(zone))).append(';')
-            append(String.format(NO, "%.1f", it.durationMs / 1000.0)).append(';')
-            append(it.cause.title).append(';').append(it.detail).append(';')
-            append(if (it.fromDish) "Antennens logg" else "Appen").append("\r\n")
+            row(
+                f.format(Instant.ofEpochMilli(it.start).atZone(zone)), f.format(Instant.ofEpochMilli(it.end).atZone(zone)),
+                String.format(Locale.ROOT, "%.1f", it.durationMs / 1000.0).let { n -> if (comma) n.replace('.', ',') else n },
+                it.cause.title, DishReason.show(it.detail), if (it.fromDish) tr("Antennens logg", "Dish log") else tr("Appen", "App"),
+            )
         }
     }
 }

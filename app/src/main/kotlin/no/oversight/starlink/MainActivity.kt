@@ -83,7 +83,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,6 +102,9 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import no.oversight.starlink.core.Grade
 import java.io.File
+import no.oversight.starlink.core.Words
+import no.oversight.starlink.core.en
+import no.oversight.starlink.core.tr
 
 class MainActivity : ComponentActivity() {
     private var crash: String? = null
@@ -115,7 +120,12 @@ class MainActivity : ComponentActivity() {
         edgeToEdge(night(monitor.settings.look, resources.configuration.isNightModeActive()))
         setContent {
             var look by remember { mutableStateOf(monitor.settings.look) }
-            Theme(look) { Root(monitor) { look = it; monitor.settings.look = it } }
+            var english by remember { mutableStateOf(monitor.settings.english) }
+            val tab = rememberSaveable { mutableIntStateOf(0) }
+            // Hele skjermen bygges på nytt når språket byttes. Valgt fane ligger utenfor og beholdes.
+            key(english) {
+                Theme(look) { Root(monitor, tab, { look = it; monitor.settings.look = it }) { monitor.setEnglish(it); english = it } }
+            }
         }
     }
 
@@ -134,7 +144,10 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Mørkeblå er standard. Lys og «følg enheten» velges i innstillingene. */
-enum class Look(val title: String) { NIGHT("Mørkeblå"), DAY("Lys"), SYSTEM("Følg enheten") }
+enum class Look(private val words: Words) {
+    NIGHT("Mørkeblå" en "Dark blue"), DAY("Lys" en "Light"), SYSTEM("Følg enheten" en "Match device");
+    val title get() = words.text
+}
 
 private fun night(look: Look, system: Boolean) = look == Look.NIGHT || look == Look.SYSTEM && system
 private fun Configuration.isNightModeActive() = uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -163,9 +176,11 @@ fun Theme(look: Look, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalTokens provides t, LocalContentColor provides t.ink) { MaterialTheme(scheme, content = content) }
 }
 
-private enum class Tab(val title: String, val icon: ImageVector) {
-    NOW("Nå", Icons.Outlined.Speed), OUTAGES("Brudd", Icons.Outlined.Bolt), DISH("Antenne", Icons.Outlined.SatelliteAlt),
-    STATS("Statistikk", Icons.Outlined.BarChart), TRIAL("Test", Icons.Outlined.Assignment), SETTINGS("Innstillinger", Icons.Outlined.Settings)
+private enum class Tab(private val words: Words, val icon: ImageVector) {
+    NOW("Nå" en "Now", Icons.Outlined.Speed), OUTAGES("Brudd" en "Outages", Icons.Outlined.Bolt), DISH("Antenne" en "Dish", Icons.Outlined.SatelliteAlt),
+    STATS("Statistikk" en "Stats", Icons.Outlined.BarChart), TRIAL("Test" en "Test", Icons.Outlined.Assignment), SETTINGS("Innstillinger" en "Settings", Icons.Outlined.Settings);
+
+    val title get() = words.text
 }
 
 @Composable
@@ -183,10 +198,10 @@ private fun NavItem(tab: Tab, on: Boolean, modifier: Modifier, click: () -> Unit
 }
 
 @Composable
-private fun Root(m: Monitor, setLook: (Look) -> Unit) {
+private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, setEnglish: (Boolean) -> Unit) {
     val live by m.live.collectAsStateWithLifecycle()
     val update by Updater.state.collectAsStateWithLifecycle()
-    var idx by rememberSaveable { mutableIntStateOf(0) }
+    var idx by open
     var info by rememberSaveable { mutableStateOf(false) }
     val tab = Tab.entries[idx]
     val haze = rememberHazeState()
@@ -206,7 +221,7 @@ private fun Root(m: Monitor, setLook: (Look) -> Unit) {
                         Tab.DISH -> DishScreen(live, m, pad)
                         Tab.STATS -> StatsScreen(live, m, pad)
                         Tab.TRIAL -> TrialScreen(live, m, pad)
-                        Tab.SETTINGS -> SettingsScreen(live, m, pad, setLook)
+                        Tab.SETTINGS -> SettingsScreen(live, m, pad, setLook, setEnglish)
                     }
                 }
                 Row(
@@ -217,13 +232,13 @@ private fun Root(m: Monitor, setLook: (Look) -> Unit) {
                         if (tab == Tab.NOW) "Starlink Oversight" else tab.title, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (live.demo) Pill("Demotall") else if (live.service) Pill("Hele døgnet")
+                    if (live.demo) Pill(tr("Demotall", "Demo data")) else if (live.service) Pill(tr("Hele døgnet", "24/7"))
                     IconButton({ info = true }) {
                         BadgedBox({ if (update is Update.Available) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
-                            Icon(Icons.Outlined.Info, if (update is Update.Available) "Info, ny versjon klar" else "Info")
+                            Icon(Icons.Outlined.Info, if (update is Update.Available) tr("Info, ny versjon klar", "Info, new version ready") else "Info")
                         }
                     }
-                    if (!wide) IconButton({ idx = Tab.SETTINGS.ordinal }) { Icon(Icons.Outlined.Settings, "Innstillinger") }
+                    if (!wide) IconButton({ idx = Tab.SETTINGS.ordinal }) { Icon(Icons.Outlined.Settings, Tab.SETTINGS.title) }
                 }
             }
             if (wide) Column(
@@ -245,29 +260,29 @@ private fun Root(m: Monitor, setLook: (Look) -> Unit) {
 private fun InfoDialog(u: Update, close: () -> Unit) {
     val c = LocalContext.current
     AlertDialog(
-        close, { TextButton(close) { Text("Lukk") } },
+        close, { TextButton(close) { Text(tr("Lukk", "Close")) } },
         icon = { Icon(Icons.Outlined.SatelliteAlt, null, Modifier.size(32.dp), tint = LocalTokens.current.series) },
         title = { Text("Starlink Oversight", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
-                Fact("Versjon", BuildConfig.VERSION_NAME)
+                Fact(tr("Versjon", "Version"), BuildConfig.VERSION_NAME)
                 Fact("Copyright", "© 2026 e-tech75")
                 HorizontalDivider()
                 when (u) {
                     is Update.Available -> {
-                        Text("Versjon ${u.name} er klar", fontWeight = FontWeight.SemiBold)
+                        Text(tr("Versjon ${u.name} er klar", "Version ${u.name} is ready"), fontWeight = FontWeight.SemiBold)
                         if (u.notes.isNotEmpty()) Note(u.notes)
-                        Action("Oppdater") { Updater.install(c, u) }
+                        Action(tr("Oppdater", "Update")) { Updater.install(c, u) }
                     }
-                    is Update.Downloading -> { Text("Laster ned"); LinearProgressIndicator({ u.part }, Modifier.fillMaxWidth()) }
+                    is Update.Downloading -> { Text(tr("Laster ned", "Downloading")); LinearProgressIndicator({ u.part }, Modifier.fillMaxWidth()) }
                     else -> {
-                        if (u is Update.Latest) Text("Du har nyeste versjon.")
-                        if (u is Update.Failed) Text(u.text)
-                        Action(if (u is Update.Checking) "Sjekker" else "Se etter oppdatering", enabled = u !is Update.Checking) { Updater.check() }
+                        if (u is Update.Latest) Text(tr("Du har nyeste versjon.", "You have the latest version."))
+                        if (u is Update.Failed) Text(u.words.text)
+                        Action(if (u is Update.Checking) tr("Sjekker", "Checking") else tr("Se etter oppdatering", "Check for updates"), enabled = u !is Update.Checking) { Updater.check() }
                     }
                 }
                 HorizontalDivider()
-                Note("Uavhengig av SpaceX.")
+                Note(tr("Uavhengig av SpaceX.", "Not affiliated with SpaceX."))
             }
         },
     )
@@ -354,8 +369,8 @@ fun android.content.Context.share(name: String, mime: String, content: String) {
         val uri = FileProvider.getUriForFile(this, "no.oversight.starlink.files", f)
         val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         i.clipData = android.content.ClipData.newRawUri(name, uri)
-        startActivity(Intent.createChooser(i, "Del $name"))
-    }.onFailure { Toast.makeText(this, "Kunne ikke dele fila", Toast.LENGTH_LONG).show() }
+        startActivity(Intent.createChooser(i, tr("Del", "Share") + " $name"))
+    }.onFailure { Toast.makeText(this, tr("Kunne ikke dele fila", "Could not share the file"), Toast.LENGTH_LONG).show() }
 }
 
 @Composable

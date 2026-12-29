@@ -49,7 +49,8 @@ for f in bilder/"$size"/*.png; do
   echo "::group::Skjermbilde $(basename "$f" .png)"; base64 -w0 "$f.jpg"; echo; echo "::endgroup::"
   rm "$f.jpg"
 done
-grep -q "Linja er" ui.xml || { echo "Utgivelsen viste ikke linja"; exit 1; }
+# Emulatoren står på engelsk, så en ny installasjon skal starte på engelsk.
+grep -q "The line is" ui.xml || { echo "Utgivelsen viste ikke linja"; exit 1; }
 # Uten antenne, slik det er hjemme før den er montert, og med Wi-Fi som faller ut mens appen er åpen.
 lever() { adb shell pidof no.oversight.starlink >/dev/null || { echo "Appen stoppet: $1"; adb logcat -d -b crash | tail -40; exit 1; }; }
 sudo iptables -I OUTPUT -d 192.168.100.1 -j DROP
@@ -58,7 +59,7 @@ adb shell am force-stop no.oversight.starlink
 adb shell am start -W -n no.oversight.starlink/.MainActivity
 sleep 30; lever "uten antenne"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
-grep -q "Fant ikke antennen" ui.xml || { echo "Appen sa ikke fra at antennen mangler"; exit 1; }
+grep -q "Dish not found" ui.xml || { echo "Appen sa ikke fra at antennen mangler"; exit 1; }
 for i in 1 2 3; do adb shell svc wifi disable; sleep 4; lever "Wi-Fi av"; adb shell svc wifi enable; sleep 7; lever "Wi-Fi på"; done
 echo "Uten antenne og med ustabilt Wi-Fi: ok"
-grep -q "^OK (6 tests)" resultat.txt
+grep -q "^OK (7 tests)" resultat.txt
