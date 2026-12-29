@@ -21,6 +21,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -181,6 +183,8 @@ class AppTest {
         until("at loggen starter") { monitor.settings.testStart > 0 }
         rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
         shot("logg-gaar")
+        val ime = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime())
+        assertEquals("Tastaturet ligger over knappene", false, ime)
         // Menyen på telefon flyter over nederste kant, så knappen trykkes direkte og ikke på et punkt på skjermen.
         rule.onAllNodes(hasText("Lagre på enheten")).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         val ok = dev.wait(Until.findObject(By.res("android:id/button1")), 15_000)

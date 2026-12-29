@@ -31,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -411,7 +413,8 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
     var any by remember { mutableStateOf(st.anyNetwork) }
     var picked by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val setAlways = rememberAlwaysOn(m) {}
-    val focus = LocalFocusManager.current // tastaturet skal ikke ligge over knappene når loggen er i gang
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val saveText = rememberSaver("text/plain")
     val saveCsv = rememberSaver("text/csv")
     val now = System.currentTimeMillis()
@@ -422,6 +425,9 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
         val n = System.currentTimeMillis()
         LogData(if (running) load(db, log.start, minOf(n, maxOf(log.end, log.start))) else null, load(db, n - DAY, n), old.map { it to load(db, it.start, it.end) })
     }
+
+    // Når skjermen bytter innhold, kan navnefeltet få fokus på nytt og åpne tastaturet over knappene.
+    LaunchedEffect(running, data?.now != null) { focus.clearFocus(); keyboard?.hide() }
 
     val demo = if (l.demo) tr("DEMOTALL, IKKE EKTE MÅLINGER", "DEMO DATA, NOT REAL MEASUREMENTS") + "\n\n" else ""
     val kind = tr("linjerapport", "line-report")
@@ -439,7 +445,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             }
             Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn.", "Three tests a day. Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
             if (!l.dishKnown) Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("Må være på for å logge fiber eller en annen linje.", "Must be on to log fibre or another line."), any) { any = it; st.anyNetwork = it }
-            Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { focus.clearFocus(); m.startLog(); setAlways(true) }
+            Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { focus.clearFocus(); keyboard?.hide(); m.startLog(); setAlways(true) }
             Note(
                 if (l.dishKnown || any) tr("Målingen går hele døgnet, også når appen er lukket. En fartstest kjøres med en gang.", "Measuring runs around the clock, also when the app is closed. A speed test runs right away.")
                 else tr("Knappen blir aktiv når appen har funnet antennen, eller når du måler uten Starlink.", "The button becomes active once the app has found the dish, or when you measure without Starlink."),
