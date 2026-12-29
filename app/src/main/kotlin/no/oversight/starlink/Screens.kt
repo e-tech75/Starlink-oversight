@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -410,6 +411,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
     var any by remember { mutableStateOf(st.anyNetwork) }
     var picked by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val setAlways = rememberAlwaysOn(m) {}
+    val focus = LocalFocusManager.current // tastaturet skal ikke ligge over knappene når loggen er i gang
     val saveText = rememberSaver("text/plain")
     val saveCsv = rememberSaver("text/csv")
     val now = System.currentTimeMillis()
@@ -437,7 +439,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             }
             Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn.", "Three tests a day. Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
             if (!l.dishKnown) Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("Må være på for å logge fiber eller en annen linje.", "Must be on to log fibre or another line."), any) { any = it; st.anyNetwork = it }
-            Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { m.startLog(); setAlways(true) }
+            Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { focus.clearFocus(); m.startLog(); setAlways(true) }
             Note(
                 if (l.dishKnown || any) tr("Målingen går hele døgnet, også når appen er lukket. En fartstest kjøres med en gang.", "Measuring runs around the clock, also when the app is closed. A speed test runs right away.")
                 else tr("Knappen blir aktiv når appen har funnet antennen, eller når du måler uten Starlink.", "The button becomes active once the app has found the dish, or when you measure without Starlink."),
@@ -456,7 +458,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
                     }
                 }
                 if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (st.testHours * 3_600_000L) }, Modifier.fillMaxWidth())
-                if (s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
+                if (now - log.start > 15 * 60_000 && s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
             }
             card(tr("Rapport", "Report")) {
                 if (!l.demo) NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
@@ -485,7 +487,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
                 Note(tr("Videomøte og film krever minst én fartstest i perioden.", "Video calls and streaming need at least one speed test in the period."))
             }
             card(tr("Brudd og fart", "Outages and speed")) {
-                Fact(tr("Brudd på linja", "Line outages"), "${s.outages.size}, ${T.duration(s.downtimeMs)}")
+                Fact(tr("Brudd på linja", "Line outages"), if (s.outages.isEmpty()) tr("ingen", "none") else "${s.outages.size}, ${T.duration(s.downtimeMs)}")
                 s.outages.maxByOrNull { it.durationMs }?.let { Fact(tr("Lengste", "Longest"), "${T.duration(it.durationMs)}, ${it.cause.title.mid()}") }
                 Fact(tr("Hjemme, ikke regnet med", "At home, not counted"), "${s.homeOutages.size}")
                 Fact(tr("Fart ned, median", "Download, median"), T.num(s.medianDown, "Mbit/s")); Fact(tr("Fart opp, median", "Upload, median"), T.num(s.medianUp, "Mbit/s"))

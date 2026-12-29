@@ -2,6 +2,7 @@ package no.oversight.starlink
 
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -43,7 +45,16 @@ class AppTest {
     }
 
     /** Så en feil i språktesten ikke velter de andre. */
-    @After fun tilbakeTilNorsk() { Settings(ins.targetContext).english = false }
+    @After fun ryddOpp() {
+        monitor.settings.english = false
+        monitor.settings.alwaysOn = false
+        if (monitor.settings.testStart == 0L && monitor.settings.logs.isEmpty()) return
+        MonitorService.set(ins.targetContext, false)
+        until("fartstesten før tømming") { monitor.live.value.speedPhase == null }
+        monitor.settings.testStart = 0
+        monitor.clearAll()
+        until("tømming") { monitor.settings.logs.isEmpty() && monitor.db.speeds(0, Long.MAX_VALUE).isEmpty() }
+    }
 
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     private val ins = InstrumentationRegistry.getInstrumentation()
@@ -170,13 +181,18 @@ class AppTest {
         until("at loggen starter") { monitor.settings.testStart > 0 }
         rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
         shot("logg-gaar")
-        rule.onAllNodes(hasText("Lagre på enheten")).onFirst().performScrollTo().performClick()
+        // Menyen på telefon flyter over nederste kant, så knappen trykkes direkte og ikke på et punkt på skjermen.
+        rule.onAllNodes(hasText("Lagre på enheten")).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         val ok = dev.wait(Until.findObject(By.res("android:id/button1")), 15_000)
         assertTrue("Mappevelgeren kom ikke", ok != null)
         ok.click()
-        fun saved() = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand("find /sdcard/Download -name linjerapport-fiberprove*.txt")).bufferedReader().readText().trim()
-        until("at rapporten er lagret", 20) { saved().isNotEmpty() }
-        val txt = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand("cat ${saved().lines().first()}")).bufferedReader().readText()
+        fun sh(cmd: String) = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(cmd)).bufferedReader().readText()
+        // Mappevelgeren lager en tom fil først, og appen fyller den etterpå.
+        var txt = ""
+        until("at rapporten er lagret", 20) {
+            txt = sh("find /sdcard/Download -name linjerapport-fiberprove*.txt").lines().firstOrNull { it.isNotBlank() }?.let { sh("cat $it") }.orEmpty()
+            txt.isNotEmpty()
+        }
         assertTrue(txt, txt.startsWith("LINJERAPPORT: Fiberprøve"))
         until("fartstesten") { monitor.live.value.speedPhase == null }
         signal("Fartstest: ${monitor.db.speeds(0, Long.MAX_VALUE).firstOrNull()} ${monitor.live.value.speedError}")
@@ -186,8 +202,6 @@ class AppTest {
         assertTrue("Sikten fulgte ikke med: $log", log.obstructedPct != null && log.dish.startsWith("fake_dish"))
         rule.waitUntilAtLeastOneExists(hasText("Ny logg"), 10_000)
         shot("logg-ferdig")
-        rule.runOnUiThread { monitor.settings.alwaysOn = false; MonitorService.set(rule.activity, false); monitor.clearAll() }
-        until("tømming") { monitor.settings.logs.isEmpty() && monitor.db.speeds(0, Long.MAX_VALUE).isEmpty() }
     }
 
     @Test fun f_nettSomIkkeKanBrukesStopperIkkeAppen() {
