@@ -1,6 +1,7 @@
 package no.oversight.starlink
 
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -15,11 +16,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.After
@@ -90,8 +94,8 @@ class AppTest {
     @Test fun b_demoOgAlleSkjermer() {
         rule.runOnUiThread { monitor.setDemo(true) }
         until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
-        for (t in listOf("Nå", "Brudd", "Antenne", "Statistikk", "Test")) { open(t); shot("demo-$t".replace("å", "aa")) }
-        rule.waitUntilAtLeastOneExists(hasText("Målt mot grensene"), 10_000)
+        for (t in listOf("Nå", "Brudd", "Antenne", "Statistikk", "Logg")) { open(t); shot("demo-$t".replace("å", "aa")) }
+        rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
         rule.runOnUiThread { monitor.setDemo(false) }
         until("ekte modus") { !monitor.live.value.demo }
         assertTrue("Demotall havnet i ekte database", monitor.db.speeds(0, Long.MAX_VALUE).isEmpty())
@@ -144,7 +148,7 @@ class AppTest {
         assertTrue("Valget ble ikke lagret", Settings(ins.targetContext).english)
         shot("en-settings")
         val seen = LinkedHashSet<String>(texts())
-        for (t in listOf("Now", "Outages", "Dish", "Stats", "Test")) {
+        for (t in listOf("Now", "Outages", "Dish", "Stats", "Log")) {
             open(t); shot("en-$t")
             repeat(6) { seen += texts(); rule.onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput { swipeUp() }; rule.waitForIdle() }
             seen += texts()
@@ -156,6 +160,34 @@ class AppTest {
         rule.onNodeWithText("NO  Norsk").performScrollTo().performClick()
         rule.waitUntilAtLeastOneExists(hasText("Mål hele døgnet"), 5_000)
         rule.runOnUiThread { monitor.setDemo(false) }
+    }
+
+    @Test fun h_loggMedNavnOgRapport() {
+        until("antennen") { monitor.live.value.let { it.dishFresh && it.mode == Mode.OK } }
+        open("Logg"); shot("logg-ny")
+        rule.onNodeWithText("Navn på logg og rapport").performTextInput("Fiberprøve")
+        rule.onNodeWithText("Start logging").performScrollTo().performClick()
+        until("at loggen starter") { monitor.settings.testStart > 0 }
+        rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
+        shot("logg-gaar")
+        rule.onAllNodes(hasText("Lagre på enheten")).onFirst().performScrollTo().performClick()
+        val ok = dev.wait(Until.findObject(By.res("android:id/button1")), 15_000)
+        assertTrue("Mappevelgeren kom ikke", ok != null)
+        ok.click()
+        fun saved() = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand("find /sdcard/Download -name linjerapport-fiberprove*.txt")).bufferedReader().readText().trim()
+        until("at rapporten er lagret", 20) { saved().isNotEmpty() }
+        val txt = ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand("cat ${saved().lines().first()}")).bufferedReader().readText()
+        assertTrue(txt, txt.startsWith("LINJERAPPORT: Fiberprøve"))
+        until("fartstesten") { monitor.live.value.speedPhase == null }
+        signal("Fartstest: ${monitor.db.speeds(0, Long.MAX_VALUE).firstOrNull()} ${monitor.live.value.speedError}")
+        rule.runOnUiThread { monitor.stopLog() }
+        val log = monitor.settings.logs.single()
+        assertEquals("Fiberprøve", log.name)
+        assertTrue("Sikten fulgte ikke med: $log", log.obstructedPct != null && log.dish.startsWith("fake_dish"))
+        rule.waitUntilAtLeastOneExists(hasText("Ny logg"), 10_000)
+        shot("logg-ferdig")
+        rule.runOnUiThread { monitor.settings.alwaysOn = false; MonitorService.set(rule.activity, false); monitor.clearAll() }
+        until("tømming") { monitor.settings.logs.isEmpty() && monitor.db.speeds(0, Long.MAX_VALUE).isEmpty() }
     }
 
     @Test fun f_nettSomIkkeKanBrukesStopperIkkeAppen() {

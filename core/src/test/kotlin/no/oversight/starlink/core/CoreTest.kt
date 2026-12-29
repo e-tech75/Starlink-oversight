@@ -171,7 +171,8 @@ class CoreTest {
         assertEquals(99f, s.uptimePct!!, 0.001f)
         assertEquals(1, s.outages.size); assertEquals(1, s.homeOutages.size); assertEquals(1, s.dishOnly.size)
         assertEquals(Grade.OK, s.verdict(0.5f))
-        val txt = Text.report(s, null, "", ZoneOffset.UTC)
+        val txt = Text.report(s, LineLog("Fiber", t0, t0), "", ZoneOffset.UTC)
+        assertTrue("LINJERAPPORT: Fiber" in txt && "Sikt" !in txt, txt)
         assertTrue("Oppetid: 99,00 %" in txt, txt)
         assertTrue("Utarbeidet av" !in txt)
         assertEquals(Grade.NONE, Summary.of(t0, t0 + 1, emptyList(), emptyList(), emptyList()).verdict(null))
@@ -193,9 +194,20 @@ class CoreTest {
         for (t in no + en) if (t in DishReason.entries.map { it.text } || t in Cause.entries.map { it.title }) assertTrue(',' !in t && ';' !in t, t)
         val d = DemoDish.seed(now)
         val s = Summary.of(now - 7 * 86_400_000L, now, d.minutes, d.outages, d.speeds)
-        val txt = english { Text.report(s, DemoDish().status(), "", ZoneOffset.UTC) + Text.csv(d.outages) }
+        val txt = english { Text.report(s, LineLog("Starlink", 0, 0, 0.7f, "rev4"), "", ZoneOffset.UTC) + Text.compare(LineLog("Fiber", 0, 0) to s, LineLog("Starlink", 0, 0, 0.7f) to s) + Text.csv(d.outages) }
         assertTrue(txt.none { it in "æøåÆØÅ" }, txt)
         assertTrue("Uptime: 99." in txt && "Verdict: Good" in txt, txt)
+    }
+
+    @Test fun `to logger står i rette kolonner`() {
+        val d = DemoDish.seed(now)
+        fun part(from: Int, to: Int) = Summary.of(now - from * 86_400_000L, now - to * 86_400_000L, d.minutes, d.outages, d.speeds)
+        val txt = Text.compare(LineLog("Fiber", 0, 0) to part(7, 4), LineLog("Starlink", 0, 0, 5f) to part(3, 0), "Ola", ZoneOffset.UTC)
+        val rows = txt.lines().dropWhile { it.isNotEmpty() }.drop(1).filter { it.isNotEmpty() }
+        val col = rows.first().indexOf("Starlink")
+        assertTrue(rows.all { it[col - 1] == ' ' && it[col] != ' ' }, txt)
+        assertTrue(Regex("Vurdering +Bra +Ikke bra").containsMatchIn(txt), txt) // sikten teller bare for den som har antenne
+        assertEquals("linjerapport-fiber-pa-hytta-2026-12-23.txt", Text.fileName("linjerapport", "Fiber på /hytta/", now, "txt", ZoneOffset.UTC))
     }
 
     @Test fun `lagret tekst følger språket`() {
@@ -217,6 +229,6 @@ class CoreTest {
     @Test fun `demotallene er brukbare`() {
         val d = DemoDish.seed(now)
         val s = Summary.of(now - 7 * 86_400_000L, now, d.minutes, d.outages, d.speeds)
-        assertEquals(Grade.GOOD, s.verdict(0.7f), Text.report(s, null, ""))
+        assertEquals(Grade.GOOD, s.verdict(0.7f), Text.report(s, LineLog("", 0, 0)))
     }
 }
