@@ -91,10 +91,10 @@ data class Summary(
 
 object Text {
     fun stamp(t: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-        DateTimeFormatter.ofPattern("d. MMM HH:mm:ss", Lang.locale).format(Instant.ofEpochMilli(t).atZone(zone))
+        DateTimeFormatter.ofPattern(tr("d. MMM HH:mm:ss", "d MMM HH:mm:ss"), Lang.locale).format(Instant.ofEpochMilli(t).atZone(zone))
 
     fun day(t: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-        DateTimeFormatter.ofPattern("d. MMM yyyy HH:mm", Lang.locale).format(Instant.ofEpochMilli(t).atZone(zone))
+        DateTimeFormatter.ofPattern(tr("d. MMM yyyy HH:mm", "d MMM yyyy HH:mm"), Lang.locale).format(Instant.ofEpochMilli(t).atZone(zone))
 
     fun duration(ms: Long): String {
         val s = (ms + 500) / 1000

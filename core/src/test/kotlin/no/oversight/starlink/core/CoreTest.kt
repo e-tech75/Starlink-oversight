@@ -202,6 +202,7 @@ class CoreTest {
         val o = Outage(t0, t0 + 1, Cause.OBSTRUCTED, "sikten er hindret") // slik 0.2.16 lagret det
         assertEquals("the view is obstructed", english { DishReason.show(o.detail) })
         assertEquals("", DishReason.show(""))
+        assertTrue(Regex("""\d+ [A-Z][a-z]+ \d\d:\d\d:\d\d""").matches(english { Text.stamp(t0) }))
         val w = "Over: treg kabel" en "Cleared: slow cable"
         assertEquals(w, Words.unpack(w.pack()))
         assertEquals("gammel hendelse", english { Words.unpack("gammel hendelse").text })

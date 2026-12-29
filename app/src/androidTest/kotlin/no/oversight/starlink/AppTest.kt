@@ -22,6 +22,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +37,9 @@ class AppTest {
         /** Emulatoren står på engelsk. Testene leser norsk, unntatt den som prøver språkvalget. */
         @BeforeClass @JvmStatic fun norsk() { Settings(InstrumentationRegistry.getInstrumentation().targetContext).english = false }
     }
+
+    /** Så en feil i språktesten ikke velter de andre. */
+    @After fun tilbakeTilNorsk() { Settings(ins.targetContext).english = false }
 
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     private val ins = InstrumentationRegistry.getInstrumentation()
@@ -147,7 +151,7 @@ class AppTest {
         }
         assertTrue("Leste for lite: ${seen.size}", seen.size > 100)
         val words = Regex("[æøåÆØÅ]|\\b(og|ikke|er|av|på|til|Ingen|Siste|Brudd|Antenne|Ruter|Linja|Oppetid|Pakketap|Fart|Ned|Opp|Trykk|Dra|dager|antennen|Del)\\b")
-        assertEquals(emptyList<String>(), seen.filter { words.containsMatchIn(it) })
+        assertEquals(emptyList<String>(), seen.filter { it != "Språk / Language" && words.containsMatchIn(it) })
         openSettings("Settings")
         rule.onNodeWithText("NO  Norsk").performScrollTo().performClick()
         rule.waitUntilAtLeastOneExists(hasText("Mål hele døgnet"), 5_000)
