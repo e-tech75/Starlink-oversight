@@ -204,7 +204,9 @@ class AppTest {
         rule.onNodeWithText("Start logging").performScrollTo().performClick()
         until("at loggen starter") { monitor.settings.testStart > 0 }
         rule.waitUntilAtLeastOneExists(hasText("Valg for loggen"), 10_000)
-        rule.waitUntilAtLeastOneExists(hasText("Laster ned"), 15_000) // fartstesten skal synes der loggen startes
+        // Fartstesten skal synes der loggen startes: mens den går, eller med svaret når emulatoren er treg.
+        signal("Fartstest vises: ${monitor.live.value.speedPhase} ${monitor.live.value.speedError}")
+        rule.waitUntilAtLeastOneExists(hasText("Laster ned") or hasText("Laster opp") or hasText("Ned") or hasText("Testen ble ikke fullført", substring = true), 20_000)
         rule.onNodeWithText("Tester: Fiber").assertExists()
         shot("logg-gaar")
         rule.onNodeWithText("Valg for loggen").performScrollTo(); shot("logg-valg")

@@ -34,7 +34,7 @@ fun measureSpeed(seconds: Double, warmup: Double, progress: (Float) -> Unit, str
     var warmAt = start
     var speed = 0f
     while (System.nanoTime() < until && alive.get() > 0) {
-        Thread.sleep(100)
+        Thread.sleep(250) // skjermen tegnes på nytt for hver runde
         val t = System.nanoTime()
         if (warm < 0 && t - start >= warmup * 1e9) { warmAt = t; warm = bytes.get(); continue }
         speed = (bytes.get() - maxOf(warm, 0)) * 8f / ((t - warmAt) / 1e9f) / 1e6f
