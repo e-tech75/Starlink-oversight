@@ -403,8 +403,9 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     fun speedTest() { scope.launch { speed(db) } }
 
-    private suspend fun speed(store: Db) {
-        if (speedBusy) return
+    /** Svarer om testen ble fullført. */
+    private suspend fun speed(store: Db): Boolean {
+        if (speedBusy) return false
         speedBusy = true
         _live.update { it.copy(speedPhase = tr("Starter", "Starting"), speedNow = 0f, speedError = null) }
         try {
@@ -422,9 +423,11 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                 withContext(single) { store.add(r) }
             }
             changed()
+            return true
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             _live.update { it.copy(speedError = tr("Testen ble ikke fullført", "The test did not finish") + ": ${e.message ?: tr("ukjent feil", "unknown error")}") }
+            return false
         } finally {
             speedBusy = false
             _live.update { it.copy(speedPhase = null) }
@@ -433,25 +436,33 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     /** Faste tester natt, dag og kveld. Kjøres på Starlink, eller på linja brukeren har bedt om å måle. */
     private suspend fun speedLoop(store: Db) {
-        var triedFor = 0L
+        var goal = ""
         var tries = 0
+        var next = 0L
         while (true) {
             delay(60_000)
-            if (_live.value.mode != Mode.OK) continue
-            // En logg skal ha minst én fartstest. Ble den første avbrutt, prøves det igjen, men høyst tre ganger.
+            if (_live.value.mode != Mode.OK || speedBusy) continue
+            val now = System.currentTimeMillis()
+            // En logg skal ha minst én fartstest, også når den ved start ble avbrutt.
             val log = settings.testStart
-            if (log > 0 && !speedBusy && store.speeds(log, Long.MAX_VALUE).isEmpty()) {
-                if (triedFor != log) { triedFor = log; tries = 0 }
-                if (tries++ < 3) { speed(store); continue }
+            val slot = if (settings.autoSpeed) slotKey() else null
+            val want = when {
+                log > 0 && store.speeds(log, Long.MAX_VALUE).isEmpty() -> "log-$log"
+                slot != null && settings.prefs.getString("speed_slot", "") != slot -> slot
+                else -> continue
             }
-            if (!settings.autoSpeed) continue
-            val now = LocalDateTime.now()
-            val slot = SLOTS.lastOrNull { now.hour >= it && now.hour < it + 3 } ?: continue
-            val key = "${now.toLocalDate()}-$slot"
-            if (settings.prefs.getString("speed_slot", "") == key) continue
-            settings.prefs.edit { putString("speed_slot", key) }
-            speed(store)
+            if (want != goal) { goal = want; tries = 0; next = 0 }
+            if (now < next || tries >= WAIT.size) continue
+            // Fartstjeneren kan svare at det er for mange forespørsler, så det ventes lenger for hvert forsøk.
+            next = now + WAIT[tries++] * 60_000L
+            if (speed(store) && slot != null) settings.prefs.edit { putString("speed_slot", slot) }
         }
+    }
+
+    /** Døgnets faste tester, for eksempel «2026-12-30-20». Null utenom tidsrommene. */
+    private fun slotKey(): String? {
+        val now = LocalDateTime.now()
+        return SLOTS.lastOrNull { now.hour >= it && now.hour < it + 3 }?.let { "${now.toLocalDate()}-$it" }
     }
 
     private companion object {
@@ -459,5 +470,6 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         const val HISTORY = 5 * 60_000L
         const val LIVE_POINTS = 200
         val SLOTS = listOf(3, 12, 20)
+        val WAIT = listOf(3, 10, 30, 60) // minutter etter hvert forsøk
     }
 }
