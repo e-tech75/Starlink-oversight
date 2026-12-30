@@ -241,7 +241,9 @@ class SpeedTest(@Suppress("UNUSED_PARAMETER") net: Net) {
                 last = (load.bytes - warm) * 8f / ((t - warmAt) / 1e9f) / 1e6f
                 if (t > warmAt) progress(name, last)
             }
-            load.error?.let { throw IOException(it) }
+            // Raske linjer kan bli bremset av fartstjeneren mot slutten. Da gjelder det som alt er målt.
+            val seen = warmAt > start && last > 0 && nanos() - warmAt > 1_500_000_000L
+            load.error?.let { if (!seen) throw IOException(it) }
             if (load.bytes == 0L) throw IOException(tr("ingen data kom fram", "no data got through"))
             return last
         } finally {

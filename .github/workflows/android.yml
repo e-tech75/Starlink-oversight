@@ -95,6 +95,7 @@ jobs:
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=oversight\n' "$RUNNER_TEMP/app.jks" "$SIGNING_PASSWORD" > keystore.properties
           gradle :app:assembleRelease
           rm keystore.properties "$RUNNER_TEMP/app.jks"
+          # Filnavnet må stå selv om appen heter Line Oversight: installerte versjoner henter oppdateringen under dette navnet.
           mkdir out && cp app/build/outputs/apk/release/app-release.apk "out/Starlink-Oversight-0.2.$VERSION_CODE.apk"
           signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$signer" verify --print-certs out/*.apk | tee cert.txt
@@ -108,4 +109,4 @@ jobs:
           # PR-tittelen er første linje etter squash, og første linje etter «Merge pull request» ellers.
           printf '%s\n' "$MSG" | awk '/^Merge pull request #[0-9]+ from / { next } /[^[:space:]]/ { sub(/ \(#[0-9]+\)$/, ""); print; exit }' > notes.md
           [ -s notes.md ] || echo "Ny versjon" > notes.md
-          gh release create "v0.2.$VERSION_CODE" out/*.apk --target "$GITHUB_SHA" --title "Starlink Oversight 0.2.$VERSION_CODE" --notes-file notes.md
+          gh release create "v0.2.$VERSION_CODE" out/*.apk --target "$GITHUB_SHA" --title "Line Oversight 0.2.$VERSION_CODE" --notes-file notes.md
