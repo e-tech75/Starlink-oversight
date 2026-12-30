@@ -89,8 +89,23 @@ data class Summary(
     }
 }
 
+/** Hva slags linje loggen måler. Brukeren velger selv, for appen kan bare kjenne igjen antennen. */
+enum class LineKind(private val words: Words) {
+    FIBER("Fiber" en "Fibre"), STARLINK("Starlink" en "Starlink"), OTHER("Annen linje" en "Other line");
+    val label get() = words.text
+
+    companion object {
+        /** Forslaget når brukeren ikke har valgt. */
+        fun guess(name: String, dish: Boolean) = when {
+            dish || name.contains("starlink", true) -> STARLINK
+            name.contains("fib", true) -> FIBER
+            else -> OTHER
+        }
+    }
+}
+
 /** En navngitt periode, for eksempel «Fiber» eller «Starlink». Målingene ligger i databasen, her ligger bare rammen. */
-data class LineLog(val name: String, val start: Long, val end: Long, /** Sikten da loggen ble avsluttet. Null når linja ikke gikk gjennom antennen. */ val obstructedPct: Float? = null, val dish: String = "")
+data class LineLog(val name: String, val start: Long, val end: Long, /** Sikten da loggen ble avsluttet. Null når linja ikke gikk gjennom antennen. */ val obstructedPct: Float? = null, val dish: String = "", val kind: LineKind = LineKind.guess(name, obstructedPct != null))
 
 /** Ett punkt i rapporten, likt på skjermen, i rapporten og i sammenligningen. */
 data class Line(val name: String, val value: String, val grade: Grade? = null)
@@ -113,7 +128,7 @@ object Text {
     fun compare(a: Pair<LineLog, Summary>, b: Pair<LineLog, Summary>, by: String = "", zone: ZoneId = ZoneId.systemDefault()): String = buildString {
         appendLine(tr("LINJERAPPORT: SAMMENLIGNING", "LINE REPORT: COMPARISON"))
         if (by.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $by")
-        for ((l, s) in listOf(a, b)) appendLine("${l.name}: ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
+        for ((l, s) in listOf(a, b)) appendLine("${l.name} (${l.kind.label}): ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
         appendLine()
         val x = lines(a.second, a.first.obstructedPct)
         val y = lines(b.second, b.first.obstructedPct)
@@ -155,6 +170,7 @@ object Text {
 
     fun report(s: Summary, log: LineLog, by: String = "", zone: ZoneId = ZoneId.systemDefault()): String = buildString {
         appendLine(tr("LINJERAPPORT", "LINE REPORT") + ": ${log.name}")
+        appendLine(tr("Linje", "Line") + ": ${log.kind.label}")
         if (by.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $by")
         appendLine(tr("Periode", "Period") + ": ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
         appendLine(tr("Målt", "Measured") + ": ${duration(s.coveredMs)} (${num(s.coveragePct, "%")} ${tr("av perioden", "of the period")})")

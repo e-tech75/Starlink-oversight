@@ -36,6 +36,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import no.oversight.starlink.core.LineKind
 
 /** Kjøres mot den falske antennen. .github/scripts/emulator.sh kutter nettet når logglinja «KUTT» kommer. */
 @OptIn(ExperimentalTestApi::class)
@@ -179,10 +180,13 @@ class AppTest {
         until("antennen") { monitor.live.value.let { it.dishFresh && it.mode == Mode.OK } }
         open("Logg"); shot("logg-ny")
         rule.onNodeWithText("Navn på logg og rapport").performTextInput("Fiberprøve")
+        rule.onNodeWithText("Fiber").performScrollTo().performClick()
+        until("valget fiber") { monitor.settings.line == LineKind.FIBER }
         rule.onNodeWithText("Start logging").performScrollTo().performClick()
         until("at loggen starter") { monitor.settings.testStart > 0 }
         rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
         rule.waitUntilAtLeastOneExists(hasText("Laster ned"), 15_000) // fartstesten skal synes der loggen startes
+        rule.onNodeWithText("Tester: Fiber").assertExists()
         shot("logg-gaar")
         rule.onNodeWithText("Valg for loggen").performScrollTo(); shot("logg-valg")
         val start = monitor.settings.testStart
@@ -211,6 +215,7 @@ class AppTest {
         rule.runOnUiThread { monitor.stopLog() }
         val log = monitor.settings.logs.single()
         assertEquals("Fiberprøve", log.name)
+        assertEquals(LineKind.FIBER, log.kind)
         assertTrue("Sikten fulgte ikke med: $log", log.obstructedPct != null && log.dish.startsWith("fake_dish"))
         rule.waitUntilAtLeastOneExists(hasText("Ny logg"), 10_000)
         shot("logg-ferdig")

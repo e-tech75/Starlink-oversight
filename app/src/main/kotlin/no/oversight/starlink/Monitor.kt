@@ -30,6 +30,7 @@ import no.oversight.starlink.core.EngineSink
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.Limits
+import no.oversight.starlink.core.LineKind
 import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.ObstructionMap
@@ -77,12 +78,16 @@ class Settings(context: Context) {
         get() = runCatching {
             val a = JSONArray(prefs.getString("logs", "[]"))
             List(a.length()) { i ->
-                a.getJSONObject(i).run { LineLog(getString("name"), getLong("start"), getLong("end"), if (has("obstructed")) getDouble("obstructed").toFloat() else null, optString("dish")) }
+                a.getJSONObject(i).run { LineLog(getString("name"), getLong("start"), getLong("end"), if (has("obstructed")) getDouble("obstructed").toFloat() else null, optString("dish")).let { l -> LineKind.entries.firstOrNull { it.name == optString("line") }?.let { l.copy(kind = it) } ?: l } }
             }
         }.getOrDefault(emptyList())
         set(v) = prefs.edit {
-            putString("logs", JSONArray(v.map { JSONObject().put("name", it.name).put("start", it.start).put("end", it.end).put("dish", it.dish).apply { it.obstructedPct?.let { o -> put("obstructed", o.toDouble()) } } }).toString())
+            putString("logs", JSONArray(v.map { JSONObject().put("name", it.name).put("start", it.start).put("end", it.end).put("dish", it.dish).put("line", it.kind.name).apply { it.obstructedPct?.let { o -> put("obstructed", o.toDouble()) } } }).toString())
         }
+    /** Linja brukeren sier at loggen måler. Null til det er valgt. */
+    var line: LineKind?
+        get() = prefs.getString("line", null).let { n -> LineKind.entries.firstOrNull { it.name == n } }
+        set(v) = prefs.edit { putString("line", v?.name) }
     var testStart: Long
         get() = prefs.getLong("test_start", 0)
         set(v) = prefs.edit { putLong("test_start", v) }
@@ -196,7 +201,10 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     /** Loggen som går, slik den er akkurat nå. */
     fun current(l: Live = _live.value, now: Long = System.currentTimeMillis()): LineLog =
-        LineLog(settings.name.ifBlank { defaultName(l) }, settings.testStart, minOf(now, settings.testStart + settings.testHours * 3_600_000L), l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty())
+        LineLog(settings.name.ifBlank { defaultName(l) }, settings.testStart, minOf(now, settings.testStart + settings.testHours * 3_600_000L), l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty(), kind(l))
+
+    /** Linja som logges: det brukeren har valgt, ellers et forslag. */
+    fun kind(l: Live = _live.value) = settings.line ?: LineKind.guess(settings.name, l.dishKnown)
 
     fun defaultName(l: Live) = if (l.dishKnown) "Starlink" else tr("Dagens linje", "Current line")
 
@@ -204,6 +212,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     fun startLog() {
         if (settings.testStart != 0L) return
         if (settings.name.isBlank()) settings.name = defaultName(_live.value)
+        settings.line = kind()
         settings.testStart = System.currentTimeMillis()
         changed()
         speedTest()
@@ -216,6 +225,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         settings.logs = listOf(current()) + settings.logs
         settings.testStart = 0
         settings.name = ""
+        settings.line = null
         changed()
     }
 

@@ -52,6 +52,7 @@ import no.oversight.starlink.core.DishReason
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.Limits
+import no.oversight.starlink.core.LineKind
 import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.Outage
@@ -411,6 +412,8 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
     var hours by remember { mutableIntStateOf(st.testHours) }
     var auto by remember { mutableStateOf(st.autoSpeed) }
     var any by remember { mutableStateOf(st.anyNetwork) }
+    var line by remember(l.rev, l.dishKnown, name) { mutableStateOf(m.kind(l)) }
+    val setLine = { k: LineKind -> line = k; st.line = k }
     var picked by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val setAlways = rememberAlwaysOn(m) {}
     val focus = LocalFocusManager.current
@@ -440,6 +443,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             Note(tr("Gi loggen navn etter linja du måler, for eksempel Fiber eller Starlink. Rapporten får samme navn, og hentes ut her.", "Name the log after the line you are measuring, for example Fibre or Starlink. The report gets the same name, and you get it from here."))
             NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
             NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
+            LineChoice(line, l, setLine)
             LogChoices(hours, 0, auto, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
             if (!l.dishKnown) Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("Må være på for å logge fiber eller en annen linje.", "Must be on to log fibre or another line."), any) { any = it; st.anyNetwork = it }
             Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { focus.clearFocus(); keyboard?.hide(); m.startLog(); setAlways(true) }
@@ -457,6 +461,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
                     GradeIcon(v, 40)
                     Column {
                         Text("${log.name}: ${v.label.mid()}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Tester", "Testing") + ": " + (if (l.demo) log.kind else line).label, color = LocalTokens.current.series, fontWeight = FontWeight.SemiBold)
                         Note(tr("Logger siden", "Logging since") + " ${short.at(log.start)}. " + tr("Ferdig", "Finishes") + " ${short.at(if (l.demo) now else log.start + hours * 3_600_000L)}.")
                     }
                 }
@@ -466,6 +471,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             SpeedCard(l, m, log.start)
             if (!l.demo) card(tr("Valg for loggen", "Log options")) {
                 Note(tr("Gjelder loggen som går. Du kan endre dem underveis uten å starte på nytt.", "For the log that is running. You can change them along the way without starting over."))
+                LineChoice(line, l, setLine)
                 LogChoices(hours, now - log.start, auto, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
                 if (!l.dishKnown) Fact(tr("Mål også uten Starlink", "Measure without Starlink too"), if (st.anyNetwork) tr("på", "on") else tr("av", "off"))
             }
@@ -533,7 +539,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
         d?.old.orEmpty().forEach { (g, x) ->
             card(tr("Ferdig logg: ${g.name}", "Finished log: ${g.name}")) {
-                Note("${short.at(g.start)} ${tr("til", "to")} ${short.at(g.end)}")
+                Note("${g.kind.label}, ${short.at(g.start)} ${tr("til", "to")} ${short.at(g.end)}")
                 T.lines(x, g.obstructedPct).take(4).forEach { Fact(it.name, it.value, it.grade) }
                 val file = T.fileName(kind, g.name, g.end, "txt")
                 var ask by remember(g.start) { mutableStateOf(false) }
@@ -568,6 +574,16 @@ private fun NameField(label: String, value: String, hint: String = "", change: (
     OutlinedTextField(value, { change(it.take(60)) }, Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = if (hint.isEmpty()) null else ({ Text(hint) }), singleLine = true)
 
 // ---------- Innstillinger ----------
+
+/** Hva loggen måler, med beskjed når det ikke stemmer med det appen ser på nettet. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LineChoice(line: LineKind, l: Live, set: (LineKind) -> Unit) {
+    Text(tr("Hva tester du?", "What are you testing?"), fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { LineKind.entries.forEach { k -> FilterChip(line == k, { set(k) }, { Text(k.label) }) } }
+    if (line != LineKind.STARLINK && l.dishFresh) Note(tr("Starlink-antennen svarer på dette nettet. Sjekk at enheten er på riktig Wi-Fi.", "The Starlink dish is answering on this network. Check that the device is on the right Wi-Fi."))
+    if (line == LineKind.STARLINK && l.dishMissing) Note(tr("Ingen Starlink-antenne svarer på dette nettet. Sjekk at enheten er på riktig Wi-Fi.", "No Starlink dish is answering on this network. Check that the device is on the right Wi-Fi."))
+}
 
 /** Varighet og faste fartstester. Varigheter som loggen alt har passert med [elapsed], kan ikke velges. */
 @OptIn(ExperimentalLayoutApi::class)
