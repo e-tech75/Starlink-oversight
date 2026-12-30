@@ -200,7 +200,9 @@ private fun NavItem(tab: Tab, on: Boolean, modifier: Modifier, click: () -> Unit
         Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally,
     ) {
         Icon(tab.icon, null, Modifier.size(22.dp), tint = col)
-        Text(tab.title, color = col, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        // Menyen har fast bredde, så det lengste navnet må få plass også med stor skrift.
+        val size = MaterialTheme.typography.labelSmall.fontSize / (LocalDensity.current.fontScale / 1.05f).coerceAtLeast(1f)
+        Text(tab.title, color = col, style = MaterialTheme.typography.labelSmall, fontSize = size, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -222,7 +224,10 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
             // Tastaturet er ikke med i regnestykket, ellers ville oppsettet byttet mens du skriver.
             val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
             val room = (maxHeight - bars.calculateTopPadding() - bars.calculateBottomPadding() - 22.dp).coerceAtMost(900.dp)
-            val board = room.takeIf { tab == Tab.LOG && (live.demo || m.settings.testStart > 0) && maxWidth >= 1000.dp && it >= 670.dp && LocalDensity.current.fontScale <= 1.1f }
+            // Større skrift trenger mer høyde. Mangler det litt, krympes bildet så alt likevel får plass.
+            val need = 690.dp * (1 + 0.6f * (LocalDensity.current.fontScale - 1).coerceAtLeast(0f))
+            val shrink = (room / need).coerceAtMost(1f)
+            val board = room.takeIf { tab == Tab.LOG && (live.demo || m.settings.testStart > 0) && maxWidth >= 1000.dp && shrink >= 0.75f }
             val top = safe.calculateTopPadding() + if (board == null) 60.dp else 4.dp
             val bar: @Composable () -> Unit = {
                 if (live.demo) Pill(tr("Demotall", "Demo data")) else if (live.service) Pill(tr("Hele døgnet", "24/7"))
@@ -243,7 +248,7 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
                         Tab.OUTAGES -> OutageScreen(live, m, pad)
                         Tab.DISH -> DishScreen(live, m, pad)
                         Tab.STATS -> StatsScreen(live, m, pad)
-                        Tab.LOG -> LogScreen(live, m, pad, board, bar)
+                        Tab.LOG -> LogScreen(live, m, pad, board, shrink, bar)
                         Tab.SETTINGS -> SettingsScreen(live, m, pad, setLook, setEnglish)
                     }
                 }
@@ -264,7 +269,7 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
                     .width(88.dp).floatingGlass(RoundedCornerShape(32.dp)).verticalScroll(rememberScrollState()).padding(6.dp),
                 Arrangement.spacedBy(6.dp),
             ) { Tab.entries.forEach { NavItem(it, it == tab, Modifier.fillMaxWidth()) { idx = it.ordinal } } }
-            else Row(
+            else if (!typing) Row( // ligger ellers over feltet og knappene rett over tastaturet
                 Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = safe.calculateBottomPadding() + 10.dp)
                     .fillMaxWidth().floatingGlass(RoundedCornerShape(32.dp)).padding(6.dp),
             ) { Tab.entries.filter { it != Tab.SETTINGS }.forEach { NavItem(it, it == tab, Modifier.weight(1f)) { idx = it.ordinal } } }

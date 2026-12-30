@@ -201,6 +201,7 @@ class AppTest {
         until("antennen") { monitor.live.value.let { it.dishFresh && it.mode == Mode.OK } }
         open("Logg"); shot("logg-ny")
         rule.onNodeWithText("Navn på logg og rapport").performTextInput("Fiberprøve")
+        Thread.sleep(1500); shot("logg-navn")
         rule.onNodeWithText("Fiber").performScrollTo().performClick()
         until("valget fiber") { monitor.settings.line == LineKind.FIBER }
         rule.onNodeWithText("Start logging").performScrollTo().performClick()
@@ -222,7 +223,11 @@ class AppTest {
         assertEquals("Tastaturet ligger over knappene", false, ime)
         // På liggende nettbrett skal hele loggen få plass på ett bilde, og bli stående også mens det skrives.
         if (rule.activity.resources.configuration.screenWidthDp >= 1000) {
-            for (t in listOf("Tester: Fiber", "Fart ned", "Brudd på linja", "Pakketap", "Sikt hindret", "Film i 4K", "Ping siden start (ms)", "Lagre på enheten", "Brudd til Excel", "Avslutt loggen")) rule.onNodeWithText(t).assertIsDisplayed()
+            for (t in listOf("Tester: Fiber", "Fart ned", "Brudd på linja", "Pakketap", "Sikt hindret", "Film i 4K", "Ping siden start (ms)", "Lagre på enheten", "Brudd til Excel", "Avslutt loggen")) {
+                rule.onNodeWithText(t).assertIsDisplayed()
+                val n = rule.onNodeWithText(t).fetchSemanticsNode()
+                assertTrue("$t er kuttet: ${n.boundsInRoot} ${n.size}", n.boundsInRoot.height >= n.size.height - 2 && n.boundsInRoot.width >= n.size.width - 2)
+            }
             val by = hasSetTextAction() and hasText("Utarbeidet av")
             rule.onNode(by).performClick(); rule.onNode(by).performTextInput("Prøve")
             until("navnet på den som lager rapporten") { monitor.settings.by == "Prøve" }
