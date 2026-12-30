@@ -233,7 +233,10 @@ class AppTest {
                 assertTrue("$t er kuttet: ${n.boundsInRoot} ${n.size}", n.boundsInRoot.height >= n.size.height - 2 && n.boundsInRoot.width >= n.size.width - 2)
             }
             val by = hasSetTextAction() and hasText("Utarbeidet av")
-            rule.onNode(by).performClick(); rule.onNode(by).performTextInput("Prøve")
+            // Appen lukker tastaturet rett etter start, så et tidlig trykk kan bli overkjørt. Da trykkes det en gang til.
+            fun typing() = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            for (i in 1..3) { if (typing()) break; rule.onNode(by).performClick(); val end = System.currentTimeMillis() + 5000; while (!typing() && System.currentTimeMillis() < end) { rule.waitForIdle(); Thread.sleep(200) }; signal("Tastatur etter trykk $i: ${typing()}") }
+            rule.onNode(by).performTextInput("Prøve")
             until("navnet på den som lager rapporten") { monitor.settings.by == "Prøve" }
             Thread.sleep(2500); shot("logg-skriv")
             rule.onNode(by).assertIsFocused()
