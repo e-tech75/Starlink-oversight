@@ -63,4 +63,4 @@ adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.x
 grep -q "Dish not found" ui.xml || { echo "Appen sa ikke fra at antennen mangler"; exit 1; }
 for i in 1 2 3; do adb shell svc wifi disable; sleep 4; lever "Wi-Fi av"; adb shell svc wifi enable; sleep 7; lever "Wi-Fi på"; done
 echo "Uten antenne og med ustabilt Wi-Fi: ok"
-grep -q "^OK (8 tests)" resultat.txt
+grep -q "^OK (9 tests)" resultat.txt

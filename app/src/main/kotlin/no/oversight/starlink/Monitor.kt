@@ -30,6 +30,7 @@ import no.oversight.starlink.core.EngineSink
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.Limits
+import no.oversight.starlink.core.LineKind
 import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.ObstructionMap
@@ -77,12 +78,16 @@ class Settings(context: Context) {
         get() = runCatching {
             val a = JSONArray(prefs.getString("logs", "[]"))
             List(a.length()) { i ->
-                a.getJSONObject(i).run { LineLog(getString("name"), getLong("start"), getLong("end"), if (has("obstructed")) getDouble("obstructed").toFloat() else null, optString("dish")) }
+                a.getJSONObject(i).run { LineLog(getString("name"), getLong("start"), getLong("end"), if (has("obstructed")) getDouble("obstructed").toFloat() else null, optString("dish")).let { l -> LineKind.entries.firstOrNull { it.name == optString("line") }?.let { l.copy(kind = it) } ?: l } }
             }
         }.getOrDefault(emptyList())
         set(v) = prefs.edit {
-            putString("logs", JSONArray(v.map { JSONObject().put("name", it.name).put("start", it.start).put("end", it.end).put("dish", it.dish).apply { it.obstructedPct?.let { o -> put("obstructed", o.toDouble()) } } }).toString())
+            putString("logs", JSONArray(v.map { JSONObject().put("name", it.name).put("start", it.start).put("end", it.end).put("dish", it.dish).put("line", it.kind.name).apply { it.obstructedPct?.let { o -> put("obstructed", o.toDouble()) } } }).toString())
         }
+    /** Linja brukeren sier at loggen måler. Null til det er valgt. */
+    var line: LineKind?
+        get() = prefs.getString("line", null).let { n -> LineKind.entries.firstOrNull { it.name == n } }
+        set(v) = prefs.edit { putString("line", v?.name) }
     var testStart: Long
         get() = prefs.getLong("test_start", 0)
         set(v) = prefs.edit { putLong("test_start", v) }
@@ -196,7 +201,13 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     /** Loggen som går, slik den er akkurat nå. */
     fun current(l: Live = _live.value, now: Long = System.currentTimeMillis()): LineLog =
-        LineLog(settings.name.ifBlank { defaultName(l) }, settings.testStart, minOf(now, settings.testStart + settings.testHours * 3_600_000L), l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty())
+        LineLog(settings.name.ifBlank { defaultName(l) }, settings.testStart, minOf(now, settings.testStart + settings.testHours * 3_600_000L), l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty(), kind(l))
+
+    /** Linja som logges: det brukeren har valgt, ellers et forslag. */
+    fun kind(l: Live = _live.value) = settings.line ?: LineKind.guess(settings.name, l.dishKnown)
+
+    /** Linja enheten faktisk måler nå. Svarer antennen, er det Starlink, uansett hva loggen er satt til. */
+    fun measured(l: Live = _live.value) = if (l.dishFresh) LineKind.STARLINK else kind(l)
 
     fun defaultName(l: Live) = if (l.dishKnown) "Starlink" else tr("Dagens linje", "Current line")
 
@@ -204,6 +215,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     fun startLog() {
         if (settings.testStart != 0L) return
         if (settings.name.isBlank()) settings.name = defaultName(_live.value)
+        settings.line = kind()
         settings.testStart = System.currentTimeMillis()
         changed()
         speedTest()
@@ -216,6 +228,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         settings.logs = listOf(current()) + settings.logs
         settings.testStart = 0
         settings.name = ""
+        settings.line = null
         changed()
     }
 
@@ -390,8 +403,9 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     fun speedTest() { scope.launch { speed(db) } }
 
-    private suspend fun speed(store: Db) {
-        if (speedBusy) return
+    /** Svarer om testen ble fullført. */
+    private suspend fun speed(store: Db): Boolean {
+        if (speedBusy) return false
         speedBusy = true
         _live.update { it.copy(speedPhase = tr("Starter", "Starting"), speedNow = 0f, speedError = null) }
         try {
@@ -409,9 +423,11 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                 withContext(single) { store.add(r) }
             }
             changed()
+            return true
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             _live.update { it.copy(speedError = tr("Testen ble ikke fullført", "The test did not finish") + ": ${e.message ?: tr("ukjent feil", "unknown error")}") }
+            return false
         } finally {
             speedBusy = false
             _live.update { it.copy(speedPhase = null) }
@@ -420,25 +436,33 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     /** Faste tester natt, dag og kveld. Kjøres på Starlink, eller på linja brukeren har bedt om å måle. */
     private suspend fun speedLoop(store: Db) {
-        var triedFor = 0L
+        var goal = ""
         var tries = 0
+        var next = 0L
         while (true) {
             delay(60_000)
-            if (_live.value.mode != Mode.OK) continue
-            // En logg skal ha minst én fartstest. Ble den første avbrutt, prøves det igjen, men høyst tre ganger.
+            if (_live.value.mode != Mode.OK || speedBusy) continue
+            val now = System.currentTimeMillis()
+            // En logg skal ha minst én fartstest, også når den ved start ble avbrutt.
             val log = settings.testStart
-            if (log > 0 && !speedBusy && store.speeds(log, Long.MAX_VALUE).isEmpty()) {
-                if (triedFor != log) { triedFor = log; tries = 0 }
-                if (tries++ < 3) { speed(store); continue }
+            val slot = if (settings.autoSpeed) slotKey() else null
+            val want = when {
+                log > 0 && store.speeds(log, Long.MAX_VALUE).isEmpty() -> "log-$log"
+                slot != null && settings.prefs.getString("speed_slot", "") != slot -> slot
+                else -> continue
             }
-            if (!settings.autoSpeed) continue
-            val now = LocalDateTime.now()
-            val slot = SLOTS.lastOrNull { now.hour >= it && now.hour < it + 3 } ?: continue
-            val key = "${now.toLocalDate()}-$slot"
-            if (settings.prefs.getString("speed_slot", "") == key) continue
-            settings.prefs.edit { putString("speed_slot", key) }
-            speed(store)
+            if (want != goal) { goal = want; tries = 0; next = 0 }
+            if (now < next || tries >= WAIT.size) continue
+            // Fartstjeneren kan svare at det er for mange forespørsler, så det ventes lenger for hvert forsøk.
+            next = now + WAIT[tries++] * 60_000L
+            if (speed(store) && slot != null) settings.prefs.edit { putString("speed_slot", slot) }
         }
+    }
+
+    /** Døgnets faste tester, for eksempel «2026-12-30-20». Null utenom tidsrommene. */
+    private fun slotKey(): String? {
+        val now = LocalDateTime.now()
+        return SLOTS.lastOrNull { now.hour >= it && now.hour < it + 3 }?.let { "${now.toLocalDate()}-$it" }
     }
 
     private companion object {
@@ -446,5 +470,6 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         const val HISTORY = 5 * 60_000L
         const val LIVE_POINTS = 200
         val SLOTS = listOf(3, 12, 20)
+        val WAIT = listOf(3, 10, 30, 60) // minutter etter hvert forsøk
     }
 }

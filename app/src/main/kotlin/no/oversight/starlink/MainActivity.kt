@@ -100,6 +100,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import no.oversight.starlink.core.Grade
 import java.io.File
 import no.oversight.starlink.core.Words
@@ -199,8 +201,8 @@ private fun NavItem(tab: Tab, on: Boolean, modifier: Modifier, click: () -> Unit
 
 @Composable
 private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, setEnglish: (Boolean) -> Unit) {
-    val live by m.live.collectAsStateWithLifecycle()
-    val update by Updater.state.collectAsStateWithLifecycle()
+    val live by m.live.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate) // målingen går på egne tråder
+    val update by Updater.state.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate)
     var idx by open
     var info by rememberSaveable { mutableStateOf(false) }
     val tab = Tab.entries[idx]
@@ -344,7 +346,7 @@ fun Tile(name: String, value: String, modifier: Modifier = Modifier) = Column(mo
 
 /** Leser fra databasen, og på nytt når noe er lagret. */
 @Composable
-fun <T> dbState(m: Monitor, rev: Int, key: Any?, initial: T, f: (Db) -> T) = produceState(initial, rev, key) { value = m.read(f) }
+fun <T> dbState(m: Monitor, rev: Int, key: Any?, initial: T, f: (Db) -> T) = produceState(initial, rev, key) { value = withContext(Dispatchers.Main.immediate) { m.read(f) } }
 
 /** Spør om det som trengs for å måle hele døgnet, og starter tjenesten. */
 @Composable

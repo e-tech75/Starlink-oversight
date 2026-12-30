@@ -11,6 +11,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import no.oversight.starlink.core.Speed
+import no.oversight.starlink.core.measureSpeed
 import no.oversight.starlink.core.tr
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
@@ -25,7 +26,6 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.concurrent.thread
 
 /** Hjemmenettet. Alle målinger bindes hit, ellers ville telefonen brukt mobilnettet når Starlink er nede. */
 data class Lan(val net: Network, val gateway: String?, val wifi: Boolean, val rssi: Int?, val linkMbps: Int?)
@@ -106,7 +106,7 @@ class SpeedTest(net: Network) {
     fun run(now: Long, ping: Float?, progress: (String, Float) -> Unit): Speed {
         try {
             val down = measure(tr("Laster ned", "Downloading"), progress) { bytes, until ->
-                http.newCall(Request.Builder().url("$BASE/__down?bytes=25000000").build()).execute().use { r ->
+                http.newCall(Request.Builder().url("$BASE/__down?bytes=50000000").build()).execute().use { r ->
                     if (!r.isSuccessful) throw IOException(tr("fartstjeneren svarte ${r.code}", "the speed server replied ${r.code}"))
                     val buf = ByteArray(64 * 1024)
                     val src = r.body!!.byteStream()
@@ -142,38 +142,10 @@ class SpeedTest(net: Network) {
         }
     }
 
-    private fun measure(name: String, progress: (String, Float) -> Unit, work: (AtomicLong, Long) -> Unit): Float {
-        val bytes = AtomicLong()
-        val start = System.nanoTime()
-        val until = start + SECONDS * 1_000_000_000L
-        var error: IOException? = null
-        val threads = List(4) {
-            thread {
-                try { while (System.nanoTime() < until) work(bytes, until) } catch (e: IOException) { if (System.nanoTime() < until) error = e }
-            }
-        }
-        var warm = 0L
-        var warmAt = start
-        var last = 0f
-        while (System.nanoTime() < until && threads.any { it.isAlive }) {
-            Thread.sleep(250)
-            // Raske linjer kan bli bremset av fartstjeneren mot slutten. Da gjelder det som alt er målt.
-            if (error != null) break
-            val t = System.nanoTime()
-            if (warmAt == start && t - start > 2_000_000_000L) { warmAt = t; warm = bytes.get() } // oppstarten telles ikke
-            last = (bytes.get() - warm) * 8f / ((t - warmAt) / 1e9f) / 1e6f
-            progress(name, last)
-        }
-        val seen = warmAt - start > 0 && last > 0 && System.nanoTime() - warmAt > 1_500_000_000L
-        if (error != null) http.dispatcher.cancelAll()
-        threads.forEach { it.join(6000) }
-        error?.let { if (!seen) throw it }
-        if (bytes.get() == 0L) throw IOException(tr("ingen data kom fram", "no data got through"))
-        return last
-    }
+    private fun measure(name: String, progress: (String, Float) -> Unit, work: (AtomicLong, Long) -> Unit) =
+        measureSpeed(9.0, 2.0, { progress(name, it) }, work = work)
 
     private companion object {
         const val BASE = "https://speed.cloudflare.com"
-        const val SECONDS = 9
     }
 }

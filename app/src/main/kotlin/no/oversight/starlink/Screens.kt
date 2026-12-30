@@ -1,5 +1,9 @@
 package no.oversight.starlink
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +28,7 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -49,15 +54,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.DishReason
+import no.oversight.starlink.core.DishStatus
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.Limits
+import no.oversight.starlink.core.LineKind
 import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Minute
+import no.oversight.starlink.core.ObstructionMap
 import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.Summary
 import no.oversight.starlink.core.alignment
+import no.oversight.starlink.core.blockedToward
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -89,6 +98,13 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
     Cards(pad) {
         card(null) {
+            if (l.mode == Mode.OK || l.mode == Mode.DOWN) {
+                val line = m.measured(l)
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                    Icon(if (line == LineKind.STARLINK) Icons.Outlined.SatelliteAlt else Icons.Outlined.Cable, null, Modifier.size(20.dp), tint = LocalTokens.current.series)
+                    Text(tr("Måler", "Measuring") + ": " + line.label, color = LocalTokens.current.series, fontWeight = FontWeight.SemiBold)
+                }
+            }
             when (l.mode) {
                 Mode.OK -> Dial(
                     l.ping?.roundToInt()?.toString() ?: "...", "ms ping",
@@ -126,6 +142,19 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                     if (!l.demo && (l.mode == Mode.NO_LAN || l.dishMissing)) Action(tr("Prøv appen med demotall", "Try the app with demo data"), primary = false) { m.setDemo(true) }
                 }
             }
+        }
+
+        val sky = l.map
+        val dish = l.dish
+        if (sky != null && dish != null) card(tr("Himmelen over antennen", "The sky above the dish")) {
+            SkyDome(sky, dish, l.dishFresh)
+            val side = remember(sky, Lang.english) { sky.blockedToward() }
+            Fact(
+                if (side == null) tr("Hindret", "Obstructed") else tr("Hindret, mest mot $side", "Obstructed, mostly to the $side"),
+                T.num(dish.obstructedPct, "%", 1), Limits.obstruction(dish.obstructedPct),
+            )
+            if (dish.obstructionValidS < 12 * 3600) Note(tr("Kuppelen fylles ut mens antennen kartlegger himmelen. Vent til minst tolv timer før du konkluderer.", "The dome fills in while the dish maps the sky. Wait at least twelve hours before you conclude."))
+            DomeNote(sky, dish)
         }
 
         card(tr("Veien ut", "The way out")) {
@@ -262,6 +291,9 @@ fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) {
             val h = d.obstructionValidS / 3600
             if (h < 12) Note(T.duration((d.obstructionValidS * 1000).toLong()).let { t -> tr("Kartet er ikke ferdig: antennen har målt i $t. Vent til minst tolv timer før du konkluderer.", "The map is not finished: the dish has measured for $t. Wait at least twelve hours before drawing conclusions.") })
             l.map?.let {
+                SkyDome(it, d, l.dishFresh)
+                DomeNote(it, d)
+                Text(tr("Kartet sett rett ovenfra", "The map seen from straight above"), fontWeight = FontWeight.Medium)
                 SkyMap(it)
                 Note(tr("Blått er fri sikt, rødt er hindret, tomt er ikke målt.", "Blue is clear, red is obstructed, blank is not measured.") + if (it.northUp) "" else tr(" Antennen oppgir ikke hvor nord er i dette kartet.", " The dish does not say where north is on this map."))
             } ?: Note(tr("Kartet er ikke hentet ennå.", "The map has not been fetched yet."))
@@ -411,6 +443,8 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
     var hours by remember { mutableIntStateOf(st.testHours) }
     var auto by remember { mutableStateOf(st.autoSpeed) }
     var any by remember { mutableStateOf(st.anyNetwork) }
+    var line by remember(l.rev, l.dishKnown, name) { mutableStateOf(m.kind(l)) }
+    val setLine = { k: LineKind -> line = k; st.line = k }
     var picked by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val setAlways = rememberAlwaysOn(m) {}
     val focus = LocalFocusManager.current
@@ -426,8 +460,13 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
         LogData(if (running) load(db, log.start, minOf(n, maxOf(log.end, log.start))) else null, load(db, n - DAY, n), old.map { it to load(db, it.start, it.end) })
     }
 
-    // Når skjermen bytter innhold, kan navnefeltet få fokus på nytt og åpne tastaturet over knappene.
-    LaunchedEffect(running, data?.now != null) { focus.clearFocus(); keyboard?.hide() }
+    // Når skjermen bytter innhold, gir Android fokus til første felt og åpner tastaturet over knappene.
+    // Overskriften tar derfor fokus, og tastaturet lukkes også om det kommer litt etter.
+    val top = remember { FocusRequester() }
+    LaunchedEffect(running, data?.now != null) {
+        focus.clearFocus()
+        if (running && data?.now != null) repeat(5) { runCatching { top.requestFocus() }; keyboard?.hide(); delay(200) } else keyboard?.hide()
+    }
 
     val demo = if (l.demo) tr("DEMOTALL, IKKE EKTE MÅLINGER", "DEMO DATA, NOT REAL MEASUREMENTS") + "\n\n" else ""
     val kind = tr("linjerapport", "line-report")
@@ -440,10 +479,8 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             Note(tr("Gi loggen navn etter linja du måler, for eksempel Fiber eller Starlink. Rapporten får samme navn, og hentes ut her.", "Name the log after the line you are measuring, for example Fibre or Starlink. The report gets the same name, and you get it from here."))
             NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
             NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days")).forEach { (h, n) -> FilterChip(hours == h, { hours = h; st.testHours = h }, { Text(n) }) }
-            }
-            Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn.", "Three tests a day. Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
+            LineChoice(line, l, setLine)
+            LogChoices(hours, 0, auto, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
             if (!l.dishKnown) Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("Må være på for å logge fiber eller en annen linje.", "Must be on to log fibre or another line."), any) { any = it; st.anyNetwork = it }
             Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { focus.clearFocus(); keyboard?.hide(); m.startLog(); setAlways(true) }
             Note(
@@ -458,15 +495,22 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             card(null, full = true) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     GradeIcon(v, 40)
-                    Column {
+                    Column(Modifier.focusRequester(top).focusable()) {
                         Text("${log.name}: ${v.label.mid()}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Note(tr("Logger siden", "Logging since") + " ${short.at(log.start)}. " + tr("Ferdig", "Finishes") + " ${short.at(if (l.demo) now else log.start + st.testHours * 3_600_000L)}.")
+                        Text(tr("Tester", "Testing") + ": " + (if (l.demo) log.kind else line).label, color = LocalTokens.current.series, fontWeight = FontWeight.SemiBold)
+                        Note(tr("Logger siden", "Logging since") + " ${short.at(log.start)}. " + tr("Ferdig", "Finishes") + " ${short.at(if (l.demo) now else log.start + hours * 3_600_000L)}.")
                     }
                 }
-                if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (st.testHours * 3_600_000L) }, Modifier.fillMaxWidth())
+                if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (hours * 3_600_000L) }, Modifier.fillMaxWidth())
                 if (now - log.start > 15 * 60_000 && s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
             }
             SpeedCard(l, m, log.start)
+            if (!l.demo) card(tr("Valg for loggen", "Log options")) {
+                Note(tr("Gjelder loggen som går. Du kan endre dem underveis uten å starte på nytt.", "For the log that is running. You can change them along the way without starting over."))
+                LineChoice(line, l, setLine)
+                LogChoices(hours, now - log.start, auto, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
+                if (!l.dishKnown) Fact(tr("Mål også uten Starlink", "Measure without Starlink too"), if (st.anyNetwork) tr("på", "on") else tr("av", "off"))
+            }
             card(tr("Rapport", "Report")) {
                 if (!l.demo) NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
                 NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
@@ -531,7 +575,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
         d?.old.orEmpty().forEach { (g, x) ->
             card(tr("Ferdig logg: ${g.name}", "Finished log: ${g.name}")) {
-                Note("${short.at(g.start)} ${tr("til", "to")} ${short.at(g.end)}")
+                Note("${g.kind.label}, ${short.at(g.start)} ${tr("til", "to")} ${short.at(g.end)}")
                 T.lines(x, g.obstructedPct).take(4).forEach { Fact(it.name, it.value, it.grade) }
                 val file = T.fileName(kind, g.name, g.end, "txt")
                 var ask by remember(g.start) { mutableStateOf(false) }
@@ -566,6 +610,34 @@ private fun NameField(label: String, value: String, hint: String = "", change: (
     OutlinedTextField(value, { change(it.take(60)) }, Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = if (hint.isEmpty()) null else ({ Text(hint) }), singleLine = true)
 
 // ---------- Innstillinger ----------
+
+/** Hva loggen måler, med beskjed når det ikke stemmer med det appen ser på nettet. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LineChoice(line: LineKind, l: Live, set: (LineKind) -> Unit) {
+    Text(tr("Hva tester du?", "What are you testing?"), fontWeight = FontWeight.Medium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { LineKind.entries.forEach { k -> FilterChip(line == k, { set(k) }, { Text(k.label) }) } }
+    if (line != LineKind.STARLINK && l.dishFresh) Note(tr("Starlink-antennen svarer på dette nettet. Sjekk at enheten er på riktig Wi-Fi.", "The Starlink dish is answering on this network. Check that the device is on the right Wi-Fi."))
+    if (line == LineKind.STARLINK && l.dishMissing) Note(tr("Ingen Starlink-antenne svarer på dette nettet. Sjekk at enheten er på riktig Wi-Fi.", "No Starlink dish is answering on this network. Check that the device is on the right Wi-Fi."))
+}
+
+/** Varighet og faste fartstester. Varigheter som loggen alt har passert med [elapsed], kan ikke velges. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LogChoices(hours: Int, elapsed: Long, auto: Boolean, setHours: (Int) -> Unit, setAuto: (Boolean) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days")).forEach { (h, n) ->
+            FilterChip(hours == h, { setHours(h) }, { Text(n) }, enabled = elapsed < h * 3_600_000L)
+        }
+    }
+    Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn på Starlink, og mer på rask fiber.", "Three tests a day. Expect 0.6 to 1.5 GB per day on Starlink, and more on fast fibre."), auto, setAuto)
+}
+
+@Composable
+private fun DomeNote(sky: ObstructionMap, dish: DishStatus) = Note(
+    tr("Dra for å snu. Blått er fri sikt, rødt er hindret, og strålen viser dit antennen peker.", "Drag to turn. Blue is clear, red is obstructed, and the beam shows where the dish points.") +
+        if (sky.northUp && dish.alignment()?.good == false) tr(" Den stiplede ringen viser dit den bør peke.", " The dashed ring shows where it should point.") else "",
+)
 
 @Composable
 private fun Toggle(title: String, text: String, on: Boolean, change: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

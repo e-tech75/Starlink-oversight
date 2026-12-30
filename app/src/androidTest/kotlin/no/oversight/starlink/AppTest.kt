@@ -5,6 +5,8 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -36,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import no.oversight.starlink.core.LineKind
 
 /** Kjøres mot den falske antennen. .github/scripts/emulator.sh kutter nettet når logglinja «KUTT» kommer. */
 @OptIn(ExperimentalTestApi::class)
@@ -87,6 +90,7 @@ class AppTest {
         assertEquals("fake_dish", d.hardware)
         assertEquals(42f, d.downMbps, 0.1f)
         until("nok målinger") { monitor.live.value.pings.count { it.second != null } >= 8 }
+        rule.onNodeWithText("Måler: Starlink").assertExists()
         shot("ekte-naa")
         open("Antenne"); shot("ekte-antenne")
         open("Nå")
@@ -136,6 +140,9 @@ class AppTest {
         open("Nå")
         until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
         shot("lys-naa")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Himmelen over antennen"))
+        rule.waitUntilAtLeastOneExists(hasText("Hindret, mest mot nordvest"), 10_000)
+        shot("lys-kuppel")
         rule.activityRule.scenario.recreate()
         shot("lys-omstart")
         assertEquals(Look.DAY, monitor.settings.look)
@@ -175,18 +182,44 @@ class AppTest {
         rule.runOnUiThread { monitor.setDemo(false) }
     }
 
+    @Test fun g_himmelkuppelen() {
+        rule.runOnUiThread { monitor.setDemo(true) }
+        open("Nå")
+        until("kartet") { monitor.live.value.let { it.demo && it.map != null } }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Himmelen over antennen"))
+        rule.onNode(hasContentDescription("Himmelen over antennen", substring = true)).assertIsDisplayed()
+        shot("kuppel")
+        open("Antenne")
+        rule.waitUntilAtLeastOneExists(hasContentDescription("Himmelen over antennen", substring = true), 10_000)
+        shot("kuppel-antenne")
+        rule.runOnUiThread { monitor.setDemo(false) }
+    }
+
     @Test fun h_loggMedNavnOgRapport() {
         until("antennen") { monitor.live.value.let { it.dishFresh && it.mode == Mode.OK } }
         open("Logg"); shot("logg-ny")
         rule.onNodeWithText("Navn på logg og rapport").performTextInput("Fiberprøve")
+        rule.onNodeWithText("Fiber").performScrollTo().performClick()
+        until("valget fiber") { monitor.settings.line == LineKind.FIBER }
         rule.onNodeWithText("Start logging").performScrollTo().performClick()
         until("at loggen starter") { monitor.settings.testStart > 0 }
-        rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
-        rule.waitUntilAtLeastOneExists(hasText("Laster ned"), 15_000) // fartstesten skal synes der loggen startes
+        rule.waitUntilAtLeastOneExists(hasText("Valg for loggen"), 10_000)
+        // Fartstesten skal synes der loggen startes: mens den går, eller med svaret når emulatoren er treg.
+        signal("Fartstest vises: ${monitor.live.value.speedPhase} ${monitor.live.value.speedError}")
+        rule.waitUntilAtLeastOneExists(hasText("Laster ned") or hasText("Laster opp") or hasText("Ned") or hasText("Testen ble ikke fullført", substring = true), 20_000)
+        rule.onNodeWithText("Tester: Fiber").assertExists()
         shot("logg-gaar")
+        rule.onNodeWithText("Valg for loggen").performScrollTo(); shot("logg-valg")
+        val start = monitor.settings.testStart
+        rule.onNodeWithText("7 døgn").performSemanticsAction(SemanticsActions.OnClick)
+        until("7 døgn") { monitor.settings.testHours == 168 }
+        rule.onNodeWithText("3 døgn").performSemanticsAction(SemanticsActions.OnClick)
+        until("3 døgn") { monitor.settings.testHours == 72 }
+        assertEquals("Loggen skal gå videre når varigheten endres", start, monitor.settings.testStart)
         val ime = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime())
         assertEquals("Tastaturet ligger over knappene", false, ime)
         // Menyen på telefon flyter over nederste kant, så knappen trykkes direkte og ikke på et punkt på skjermen.
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lagre på enheten"))
         rule.onAllNodes(hasText("Lagre på enheten")).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         val ok = dev.wait(Until.findObject(By.res("android:id/button1")), 15_000)
         assertTrue("Mappevelgeren kom ikke", ok != null)
@@ -199,11 +232,14 @@ class AppTest {
             txt.isNotEmpty()
         }
         assertTrue(txt, txt.startsWith("LINJERAPPORT: Fiberprøve"))
+        val notes = ins.targetContext.getSystemService(android.app.NotificationManager::class.java)
+        until("linja i døgnvarselet") { notes.activeNotifications.any { it.notification.extras.getCharSequence("android.text")?.startsWith("Måler Starlink. Ping") == true } }
         until("fartstesten") { monitor.live.value.speedPhase == null }
         signal("Fartstest: ${monitor.db.speeds(0, Long.MAX_VALUE).firstOrNull()} ${monitor.live.value.speedError}")
         rule.runOnUiThread { monitor.stopLog() }
         val log = monitor.settings.logs.single()
         assertEquals("Fiberprøve", log.name)
+        assertEquals(LineKind.FIBER, log.kind)
         assertTrue("Sikten fulgte ikke med: $log", log.obstructedPct != null && log.dish.startsWith("fake_dish"))
         rule.waitUntilAtLeastOneExists(hasText("Ny logg"), 10_000)
         shot("logg-ferdig")

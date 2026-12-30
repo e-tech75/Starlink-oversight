@@ -173,6 +173,8 @@ class CoreTest {
         assertEquals(Grade.OK, s.verdict(0.5f))
         val txt = Text.report(s, LineLog("Fiber", t0, t0), "", ZoneOffset.UTC)
         assertTrue("LINJERAPPORT: Fiber" in txt && "Sikt" !in txt, txt)
+        assertTrue("Linje: Fiber" in txt, txt)
+        assertEquals(listOf(LineKind.STARLINK, LineKind.FIBER, LineKind.OTHER), listOf(LineLog("Hytta", 0, 0, 1f), LineLog("test1fiber", 0, 0), LineLog("Dagens linje", 0, 0)).map { it.kind })
         assertTrue("Oppetid: 99,00 %" in txt, txt)
         assertTrue("Utarbeidet av" !in txt)
         assertEquals(Grade.NONE, Summary.of(t0, t0 + 1, emptyList(), emptyList(), emptyList()).verdict(null))
