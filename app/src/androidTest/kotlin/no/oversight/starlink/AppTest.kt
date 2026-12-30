@@ -184,6 +184,13 @@ class AppTest {
         rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
         rule.waitUntilAtLeastOneExists(hasText("Laster ned"), 15_000) // fartstesten skal synes der loggen startes
         shot("logg-gaar")
+        rule.onNodeWithText("Valg for loggen").performScrollTo(); shot("logg-valg")
+        val start = monitor.settings.testStart
+        rule.onNodeWithText("7 døgn").performSemanticsAction(SemanticsActions.OnClick)
+        until("7 døgn") { monitor.settings.testHours == 168 }
+        rule.onNodeWithText("3 døgn").performSemanticsAction(SemanticsActions.OnClick)
+        until("3 døgn") { monitor.settings.testHours == 72 }
+        assertEquals("Loggen skal gå videre når varigheten endres", start, monitor.settings.testStart)
         val ime = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime())
         assertEquals("Tastaturet ligger over knappene", false, ime)
         // Menyen på telefon flyter over nederste kant, så knappen trykkes direkte og ikke på et punkt på skjermen.

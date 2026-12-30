@@ -440,10 +440,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             Note(tr("Gi loggen navn etter linja du måler, for eksempel Fiber eller Starlink. Rapporten får samme navn, og hentes ut her.", "Name the log after the line you are measuring, for example Fibre or Starlink. The report gets the same name, and you get it from here."))
             NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
             NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days")).forEach { (h, n) -> FilterChip(hours == h, { hours = h; st.testHours = h }, { Text(n) }) }
-            }
-            Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn.", "Three tests a day. Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
+            LogChoices(hours, 0, auto, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
             if (!l.dishKnown) Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("Må være på for å logge fiber eller en annen linje.", "Must be on to log fibre or another line."), any) { any = it; st.anyNetwork = it }
             Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { focus.clearFocus(); keyboard?.hide(); m.startLog(); setAlways(true) }
             Note(
@@ -460,13 +457,18 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
                     GradeIcon(v, 40)
                     Column {
                         Text("${log.name}: ${v.label.mid()}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Note(tr("Logger siden", "Logging since") + " ${short.at(log.start)}. " + tr("Ferdig", "Finishes") + " ${short.at(if (l.demo) now else log.start + st.testHours * 3_600_000L)}.")
+                        Note(tr("Logger siden", "Logging since") + " ${short.at(log.start)}. " + tr("Ferdig", "Finishes") + " ${short.at(if (l.demo) now else log.start + hours * 3_600_000L)}.")
                     }
                 }
-                if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (st.testHours * 3_600_000L) }, Modifier.fillMaxWidth())
+                if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (hours * 3_600_000L) }, Modifier.fillMaxWidth())
                 if (now - log.start > 15 * 60_000 && s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
             }
             SpeedCard(l, m, log.start)
+            if (!l.demo) card(tr("Valg for loggen", "Log options")) {
+                Note(tr("Gjelder loggen som går. Du kan endre dem underveis uten å starte på nytt.", "For the log that is running. You can change them along the way without starting over."))
+                LogChoices(hours, now - log.start, auto, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
+                if (!l.dishKnown) Fact(tr("Mål også uten Starlink", "Measure without Starlink too"), if (st.anyNetwork) tr("på", "on") else tr("av", "off"))
+            }
             card(tr("Rapport", "Report")) {
                 if (!l.demo) NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
                 NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
@@ -566,6 +568,18 @@ private fun NameField(label: String, value: String, hint: String = "", change: (
     OutlinedTextField(value, { change(it.take(60)) }, Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = if (hint.isEmpty()) null else ({ Text(hint) }), singleLine = true)
 
 // ---------- Innstillinger ----------
+
+/** Varighet og faste fartstester. Varigheter som loggen alt har passert med [elapsed], kan ikke velges. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LogChoices(hours: Int, elapsed: Long, auto: Boolean, setHours: (Int) -> Unit, setAuto: (Boolean) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days")).forEach { (h, n) ->
+            FilterChip(hours == h, { setHours(h) }, { Text(n) }, enabled = elapsed < h * 3_600_000L)
+        }
+    }
+    Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn på Starlink, og mer på rask fiber.", "Three tests a day. Expect 0.6 to 1.5 GB per day on Starlink, and more on fast fibre."), auto, setAuto)
+}
 
 @Composable
 private fun Toggle(title: String, text: String, on: Boolean, change: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
