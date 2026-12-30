@@ -1,5 +1,9 @@
 package no.oversight.starlink
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -437,8 +441,13 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
         LogData(if (running) load(db, log.start, minOf(n, maxOf(log.end, log.start))) else null, load(db, n - DAY, n), old.map { it to load(db, it.start, it.end) })
     }
 
-    // Når skjermen bytter innhold, kan navnefeltet få fokus på nytt og åpne tastaturet over knappene.
-    LaunchedEffect(running, data?.now != null) { focus.clearFocus(); keyboard?.hide() }
+    // Når skjermen bytter innhold, gir Android fokus til første felt og åpner tastaturet over knappene.
+    // Overskriften tar derfor fokus, og tastaturet lukkes også om det kommer litt etter.
+    val top = remember { FocusRequester() }
+    LaunchedEffect(running, data?.now != null) {
+        focus.clearFocus()
+        if (running && data?.now != null) repeat(5) { runCatching { top.requestFocus() }; keyboard?.hide(); delay(200) } else keyboard?.hide()
+    }
 
     val demo = if (l.demo) tr("DEMOTALL, IKKE EKTE MÅLINGER", "DEMO DATA, NOT REAL MEASUREMENTS") + "\n\n" else ""
     val kind = tr("linjerapport", "line-report")
@@ -467,7 +476,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             card(null, full = true) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     GradeIcon(v, 40)
-                    Column {
+                    Column(Modifier.focusRequester(top).focusable()) {
                         Text("${log.name}: ${v.label.mid()}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                         Text(tr("Tester", "Testing") + ": " + (if (l.demo) log.kind else line).label, color = LocalTokens.current.series, fontWeight = FontWeight.SemiBold)
                         Note(tr("Logger siden", "Logging since") + " ${short.at(log.start)}. " + tr("Ferdig", "Finishes") + " ${short.at(if (l.demo) now else log.start + hours * 3_600_000L)}.")
