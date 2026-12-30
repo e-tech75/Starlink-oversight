@@ -98,7 +98,7 @@ private fun ColumnScope.Results(l: Live, log: LineLog, s: Summary, points: List<
         val home = tr("hjemme, teller ikke: ${s.homeOutages.size}", "at home, not counted: ${s.homeOutages.size}")
         Number(
             tr("Brudd på linja", "Line outages"), if (s.outages.isEmpty()) tr("ingen", "none") else "${s.outages.size}",
-            s.outages.maxByOrNull { it.durationMs }?.let { "${T.duration(s.downtimeMs)}, ${tr("lengste", "longest")} ${T.duration(it.durationMs)}\n$home" } ?: home,
+            s.outages.maxByOrNull { it.durationMs }?.let { tr("i alt ${T.duration(s.downtimeMs)}", "total ${T.duration(s.downtimeMs)}") + "\n" + tr("lengste ${T.duration(it.durationMs)}", "longest ${T.duration(it.durationMs)}") + "\n$home" } ?: home,
         )
     }
     Tiles {
@@ -147,5 +147,5 @@ private fun RowScope.Number(name: String, value: String, sub: String, grade: Gra
         if (grade != null) GradeIcon(grade, 18)
     }
     Text(value, style = if (value.length > 11) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(sub, color = ink2, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(sub, color = ink2, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
 }

@@ -228,6 +228,11 @@ class AppTest {
             until("navnet på den som lager rapporten") { monitor.settings.by == "Prøve" }
             Thread.sleep(2500); shot("logg-skriv")
             rule.onNode(by).assertIsFocused()
+            val seen = rule.onNode(by).fetchSemanticsNode()
+            val insets = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)!!
+            assertTrue("Tastaturet kom ikke, så testen sier ingenting", insets.isVisible(WindowInsetsCompat.Type.ime()))
+            assertTrue("Feltet ligger bak tastaturet: ${seen.boundsInRoot} ${seen.size}", seen.boundsInRoot.height >= seen.size.height - 2 &&
+                seen.boundsInWindow.bottom <= rule.activity.window.decorView.height - insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
             rule.runOnUiThread { rule.activity.window.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) } }
             Thread.sleep(1500); shot("logg-samlet")
         }

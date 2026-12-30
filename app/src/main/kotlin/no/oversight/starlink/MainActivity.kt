@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -231,9 +232,12 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
                     }
                 }
             }
-            val pad = PaddingValues(left, 0.dp, safe.calculateEndPadding(dir), safe.calculateBottomPadding() + if (wide) 0.dp else 84.dp)
+            // Tastaturet krymper selve flaten, så feltet det skrives i rulles fram og ikke blir liggende bak.
+            val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+            val typing = ime > bars.calculateBottomPadding()
+            val pad = PaddingValues(left, 0.dp, safe.calculateEndPadding(dir), if (typing) 0.dp else safe.calculateBottomPadding() + if (wide) 0.dp else 84.dp)
             Box(Modifier.fillMaxSize().hazeSource(haze).sky(live.grade())) {
-                Column(Modifier.fillMaxSize().padding(top = top)) {
+                Column(Modifier.fillMaxSize().padding(top = top, bottom = if (typing) ime else 0.dp)) {
                     when (tab) {
                         Tab.NOW -> NowScreen(live, m, pad)
                         Tab.OUTAGES -> OutageScreen(live, m, pad)
