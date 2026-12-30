@@ -441,7 +441,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
             NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days"), 336 to tr("14 døgn", "14 days")).forEach { (h, n) -> FilterChip(hours == h, { hours = h; st.testHours = h }, { Text(n) }) }
+                listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days")).forEach { (h, n) -> FilterChip(hours == h, { hours = h; st.testHours = h }, { Text(n) }) }
             }
             Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn.", "Three tests a day. Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
             if (!l.dishKnown) Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("Må være på for å logge fiber eller en annen linje.", "Must be on to log fibre or another line."), any) { any = it; st.anyNetwork = it }
