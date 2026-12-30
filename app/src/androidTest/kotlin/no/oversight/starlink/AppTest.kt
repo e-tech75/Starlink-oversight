@@ -114,8 +114,8 @@ class AppTest {
         rule.runOnUiThread { monitor.setDemo(true) }
         until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
         open("Nå")
-        rule.waitUntilAtLeastOneExists(hasText("oppetid siste døgn", substring = true), 10_000)
-        val under = rule.onNodeWithText("oppetid siste døgn", substring = true).fetchSemanticsNode().size.width / rule.activity.resources.displayMetrics.density
+        rule.waitUntilAtLeastOneExists(hasText("oppetid\nsiste døgn", substring = true), 10_000)
+        val under = rule.onNodeWithText("oppetid\nsiste døgn", substring = true).fetchSemanticsNode().size.width / rule.activity.resources.displayMetrics.density
         assertTrue("Teksten går inn i målebuen: $under dp", under <= 150)
         for (t in listOf("Nå", "Brudd", "Antenne", "Statistikk", "Logg")) { open(t); shot("demo-$t".replace("å", "aa")) }
         rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
