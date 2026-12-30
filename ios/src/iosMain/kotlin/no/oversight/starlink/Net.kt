@@ -234,17 +234,18 @@ class SpeedTest(@Suppress("UNUSED_PARAMETER") net: Net) {
             var warm = 0L
             var warmAt = start
             var last = 0f
-            while (nanos() < load.until && load.error == null) {
+            // Fartstjeneren avviser av og til enkelte forespørsler. De startes igjen her, mens resten måler videre.
+            var again = 0
+            while (nanos() < load.until && load.failed < 16) {
                 usleep(250_000u)
+                while (again < load.failed) { again++; load.next(s) }
                 val t = nanos()
                 if (warmAt == start && t - start > 2_000_000_000L) { warmAt = t; warm = load.bytes } // oppstarten telles ikke
                 last = (load.bytes - warm) * 8f / ((t - warmAt) / 1e9f) / 1e6f
                 if (t > warmAt) progress(name, last)
             }
-            // Raske linjer kan bli bremset av fartstjeneren mot slutten. Da gjelder det som alt er målt.
-            val seen = warmAt > start && last > 0 && nanos() - warmAt > 1_500_000_000L
-            load.error?.let { if (!seen) throw IOException(it) }
-            if (load.bytes == 0L) throw IOException(tr("ingen data kom fram", "no data got through"))
+            val enough = warmAt > start && last > 0 && nanos() - warmAt > 1_750_000_000L
+            if (!enough) throw IOException(load.error ?: tr("ingen data kom fram", "no data got through"))
             return last
         } finally {
             s.invalidateAndCancel()
@@ -255,9 +256,10 @@ class SpeedTest(@Suppress("UNUSED_PARAMETER") net: Net) {
     private class Load(private val up: Boolean, val until: Long) : NSObject(), NSURLSessionDataDelegateProtocol {
         @Volatile var bytes = 0L
         @Volatile var error: String? = null
+        @Volatile var failed = 0
 
         fun next(s: NSURLSession) {
-            val req = NSMutableURLRequest(NSURL(string = if (up) "$BASE/__up" else "$BASE/__down?bytes=25000000"))
+            val req = NSMutableURLRequest(NSURL(string = if (up) "$BASE/__up" else "$BASE/__down?bytes=50000000"))
             if (up) req.setHTTPMethod("POST")
             (if (up) s.uploadTaskWithRequest(req, NSMutableData.dataWithLength(10_000_000u)!!) else s.dataTaskWithRequest(req)).resume()
         }
@@ -269,9 +271,9 @@ class SpeedTest(@Suppress("UNUSED_PARAMETER") net: Net) {
         override fun URLSession(session: NSURLSession, task: NSURLSessionTask, didCompleteWithError: NSError?) {
             if (nanos() >= until) return
             val code = (task.response as? NSHTTPURLResponse)?.statusCode ?: 0
-            if (didCompleteWithError != null) error = didCompleteWithError.localizedDescription
-            else if (code !in 200..299) error = tr("fartstjeneren svarte $code", "the speed server replied $code")
-            else next(session)
+            if (didCompleteWithError == null && code in 200..299) return next(session)
+            error = didCompleteWithError?.localizedDescription ?: tr("fartstjeneren svarte $code", "the speed server replied $code")
+            failed++
         }
     }
 
