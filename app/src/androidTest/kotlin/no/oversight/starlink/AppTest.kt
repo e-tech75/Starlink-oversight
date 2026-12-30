@@ -182,6 +182,7 @@ class AppTest {
         rule.onNodeWithText("Start logging").performScrollTo().performClick()
         until("at loggen starter") { monitor.settings.testStart > 0 }
         rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
+        rule.waitUntilAtLeastOneExists(hasText("Laster ned"), 15_000) // fartstesten skal synes der loggen startes
         shot("logg-gaar")
         val ime = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime())
         assertEquals("Tastaturet ligger over knappene", false, ime)

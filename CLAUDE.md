@@ -4,6 +4,8 @@ Android-app (Kotlin, Jetpack Compose) for telefon og nettbrett. Samme oppsett so
 ett offentlig repo for både kode og releases.
 
 - `applicationId` er `no.oversight.starlink` og må aldri endres, ellers mister brukerne oppdateringer.
+- Appen heter Line Oversight. Repoet, `applicationId` og APK-filnavnet `Starlink-Oversight-<versjon>.apk` beholder det gamle
+  navnet: installerte versjoner henter oppdateringer under det.
 - Signering: alias `oversight`, secrets `SIGNING_KEYSTORE_B64` og `SIGNING_PASSWORD`. Bare navnene skrives ned, aldri verdiene.
 - Versjon: `versionCode` = `github.run_number`, `versionName` = `0.2.<nr>`. Endres workflow-navnet eller fila,
   begynner nummeret på nytt og oppdateringer slutter å virke.
