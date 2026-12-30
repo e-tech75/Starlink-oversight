@@ -206,6 +206,9 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     /** Linja som logges: det brukeren har valgt, ellers et forslag. */
     fun kind(l: Live = _live.value) = settings.line ?: LineKind.guess(settings.name, l.dishKnown)
 
+    /** Linja enheten faktisk måler nå. Svarer antennen, er det Starlink, uansett hva loggen er satt til. */
+    fun measured(l: Live = _live.value) = if (l.dishFresh) LineKind.STARLINK else kind(l)
+
     fun defaultName(l: Live) = if (l.dishKnown) "Starlink" else tr("Dagens linje", "Current line")
 
     @Synchronized

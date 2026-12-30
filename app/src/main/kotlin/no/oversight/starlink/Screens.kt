@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -90,6 +91,13 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
     Cards(pad) {
         card(null) {
+            if (l.mode == Mode.OK || l.mode == Mode.DOWN) {
+                val line = m.measured(l)
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                    Icon(if (line == LineKind.STARLINK) Icons.Outlined.SatelliteAlt else Icons.Outlined.Cable, null, Modifier.size(20.dp), tint = LocalTokens.current.series)
+                    Text(tr("Måler", "Measuring") + ": " + line.label, color = LocalTokens.current.series, fontWeight = FontWeight.SemiBold)
+                }
+            }
             when (l.mode) {
                 Mode.OK -> Dial(
                     l.ping?.roundToInt()?.toString() ?: "...", "ms ping",

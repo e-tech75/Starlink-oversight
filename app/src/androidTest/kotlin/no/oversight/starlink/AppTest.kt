@@ -90,6 +90,7 @@ class AppTest {
         assertEquals("fake_dish", d.hardware)
         assertEquals(42f, d.downMbps, 0.1f)
         until("nok målinger") { monitor.live.value.pings.count { it.second != null } >= 8 }
+        rule.onNodeWithText("Måler: Starlink").assertExists()
         shot("ekte-naa")
         open("Antenne"); shot("ekte-antenne")
         open("Nå")
@@ -213,6 +214,8 @@ class AppTest {
             txt.isNotEmpty()
         }
         assertTrue(txt, txt.startsWith("LINJERAPPORT: Fiberprøve"))
+        val notes = ins.targetContext.getSystemService(android.app.NotificationManager::class.java)
+        until("linja i døgnvarselet") { notes.activeNotifications.any { it.notification.extras.getCharSequence("android.text")?.startsWith("Måler Starlink. Ping") == true } }
         until("fartstesten") { monitor.live.value.speedPhase == null }
         signal("Fartstest: ${monitor.db.speeds(0, Long.MAX_VALUE).firstOrNull()} ${monitor.live.value.speedError}")
         rule.runOnUiThread { monitor.stopLog() }

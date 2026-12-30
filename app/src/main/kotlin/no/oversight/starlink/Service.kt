@@ -101,9 +101,10 @@ class MonitorService : Service() {
         scope.launch {
             // Pingen avrundes til nærmeste ti, så varselet ikke oppdateres hele tiden.
             monitor.live.map { l ->
+                val line = tr("Måler", "Measuring") + " ${monitor.measured(l).label}. "
                 when (l.mode) {
-                    Mode.OK -> (if (l.demo) tr("Demo: linja er oppe", "Demo: the line is up") else tr("Linja er oppe", "The line is up")) to tr("Ping rundt", "Ping around") + " ${((l.net ?: 0f) / 10).roundToInt() * 10} ms"
-                    Mode.DOWN -> tr("Linja er nede", "The line is down") to tr("Trolig årsak", "Likely cause") + ": ${l.outageCause?.title?.mid() ?: tr("ukjent", "unknown")}"
+                    Mode.OK -> (if (l.demo) tr("Demo: linja er oppe", "Demo: the line is up") else tr("Linja er oppe", "The line is up")) to line + tr("Ping rundt", "Ping around") + " ${((l.net ?: 0f) / 10).roundToInt() * 10} ms"
+                    Mode.DOWN -> tr("Linja er nede", "The line is down") to line + tr("Trolig årsak", "Likely cause") + ": ${l.outageCause?.title?.mid() ?: tr("ukjent", "unknown")}"
                     Mode.NO_LAN -> tr("Venter på hjemmenettet", "Waiting for the home network") to tr("Enheten er ikke på Wi-Fi", "This device is not on Wi-Fi")
                     Mode.NOT_STARLINK -> tr("Venter på antennen", "Waiting for the dish") to tr("Fant ikke Starlink på dette nettet", "Starlink not found on this network")
                     Mode.STOPPED -> tr("Starter", "Starting") to ""
