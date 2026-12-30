@@ -17,7 +17,7 @@ Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mo
 - **Brudd:** klokkeslett, varighet og årsak. Antennens egen logg hentes inn, også for tiden appen ikke målte. Eksport til CSV.
 - **Antenne:** hindringskart, monteringshjelp, varsler, strøm og dataforbruk.
 - **Statistikk:** ping over tid og gjennom døgnet, oppetid dag for dag.
-- **Logg:** gi loggen navn, velg 1, 3 eller 7 døgn og start. Rapporten hentes samme sted, og to linjer kan sammenlignes.
+- **Logg:** gi loggen navn, velg 1, 3, 7 eller 14 døgn og start. Rapporten hentes samme sted, og to linjer kan sammenlignes.
 - **Demo:** prøv alt uten antenne.
 - **Språk:** norsk og engelsk. Følger enheten til du velger selv under Innstillinger.
 

@@ -178,6 +178,10 @@ class AppTest {
     @Test fun h_loggMedNavnOgRapport() {
         until("antennen") { monitor.live.value.let { it.dishFresh && it.mode == Mode.OK } }
         open("Logg"); shot("logg-ny")
+        rule.onNodeWithText("14 døgn").performScrollTo().performClick()
+        until("14 døgn") { monitor.settings.testHours == 336 }
+        rule.onNodeWithText("3 døgn").performScrollTo().performClick()
+        until("3 døgn") { monitor.settings.testHours == 72 }
         rule.onNodeWithText("Navn på logg og rapport").performTextInput("Fiberprøve")
         rule.onNodeWithText("Start logging").performScrollTo().performClick()
         until("at loggen starter") { monitor.settings.testStart > 0 }
