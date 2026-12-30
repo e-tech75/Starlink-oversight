@@ -1,6 +1,9 @@
-# Starlink Oversight
+# Line Oversight
 
-Android-app for telefon og nettbrett som måler Starlink-linja, viser hvor feilen ligger, og lager en testrapport for en ny antenne.
+Måler internettlinja hjemme, enten du har fiber eller Starlink, viser hvor feilen ligger, og lager en rapport der to linjer kan
+sammenlignes. Med Starlink leser appen også antennen. Android-app for telefon og nettbrett.
+
+Uavhengig av SpaceX. Starlink er et varemerke for SpaceX.
 
 ## Installer
 

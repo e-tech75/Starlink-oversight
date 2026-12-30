@@ -229,7 +229,7 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (tab == Tab.NOW) "Starlink Oversight" else tab.title, Modifier.weight(1f),
+                        if (tab == Tab.NOW) "Line Oversight" else tab.title, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (live.demo) Pill(tr("Demotall", "Demo data")) else if (live.service) Pill(tr("Hele døgnet", "24/7"))
@@ -262,9 +262,12 @@ private fun InfoDialog(u: Update, close: () -> Unit) {
     AlertDialog(
         close, { TextButton(close) { Text(tr("Lukk", "Close")) } },
         icon = { Icon(Icons.Outlined.SatelliteAlt, null, Modifier.size(32.dp), tint = LocalTokens.current.series) },
-        title = { Text("Starlink Oversight", fontWeight = FontWeight.Bold) },
+        title = { Text("Line Oversight", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+                Text(tr("Måler internettlinja hjemme, enten du har fiber eller Starlink.", "Measures your home internet line, whether you have fibre or Starlink."), fontWeight = FontWeight.SemiBold)
+                Note(tr("Fiber og andre linjer: ping, oppetid, brudd og fart. Slå på Mål også uten Starlink.\n\nStarlink: det samme, og i tillegg sikt, retning, varsler og strømforbruk lest fra antennen.\n\nLoggfør begge, så kan du sammenligne dem i en rapport.", "Fibre and other lines: ping, uptime, outages and speed. Turn on Measure without Starlink too.\n\nStarlink: the same, plus view, direction, alerts and power use read from the dish.\n\nLog both, and you can compare them in a report."))
+                HorizontalDivider()
                 Fact(tr("Versjon", "Version"), BuildConfig.VERSION_NAME)
                 Fact("Copyright", "© 2026 e-tech75")
                 HorizontalDivider()
@@ -282,7 +285,7 @@ private fun InfoDialog(u: Update, close: () -> Unit) {
                     }
                 }
                 HorizontalDivider()
-                Note(tr("Uavhengig av SpaceX.", "Not affiliated with SpaceX."))
+                Note(tr("Uavhengig av SpaceX. Starlink er et varemerke for SpaceX.", "Not affiliated with SpaceX. Starlink is a trademark of SpaceX."))
             }
         },
     )

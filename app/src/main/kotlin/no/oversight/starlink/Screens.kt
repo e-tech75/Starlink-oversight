@@ -116,7 +116,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                     }
                     Note(
                         when {
-                            l.blocked -> tr("Android lar ikke appen bruke Wi-Fi direkte. Som regel er en VPN eller reklameblokkering på. Slå den av, eller gi Starlink Oversight unntak i den.", "Android will not let the app use Wi-Fi directly. Usually a VPN or ad blocker is on. Turn it off, or exclude Starlink Oversight in it.")
+                            l.blocked -> tr("Android lar ikke appen bruke Wi-Fi direkte. Som regel er en VPN eller reklameblokkering på. Slå den av, eller gi Line Oversight unntak i den.", "Android will not let the app use Wi-Fi directly. Usually a VPN or ad blocker is on. Turn it off, or exclude Line Oversight in it.")
                             l.mode == Mode.NO_LAN -> tr("Koble enheten til Wi-Fi hjemme. Mobilnettet måles ikke.", "Connect this device to your home Wi-Fi. Mobile data is not measured.")
                             l.dishMissing -> tr("Ingen Starlink-antenne svarte på dette nettet, så ingenting lagres. Bruker du egen ruter, kan den stenge for 192.168.100.1.", "No Starlink dish replied on this network, so nothing is saved. If you use your own router, it may block 192.168.100.1.")
                             else -> tr("Tar noen sekunder.", "This takes a few seconds.")

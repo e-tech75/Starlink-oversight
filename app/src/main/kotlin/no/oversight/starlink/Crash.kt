@@ -33,7 +33,7 @@ object Crash {
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             runCatching {
                 file(c).writeText(
-                    "Starlink Oversight ${BuildConfig.VERSION_NAME}, ${T.stamp(System.currentTimeMillis())}\n" +
+                    "Line Oversight ${BuildConfig.VERSION_NAME}, ${T.stamp(System.currentTimeMillis())}\n" +
                         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})\n\n" +
                         e.stackTraceToString().take(12_000),
                 )
