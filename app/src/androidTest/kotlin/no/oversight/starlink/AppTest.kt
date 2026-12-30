@@ -5,6 +5,8 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -184,7 +186,7 @@ class AppTest {
         until("valget fiber") { monitor.settings.line == LineKind.FIBER }
         rule.onNodeWithText("Start logging").performScrollTo().performClick()
         until("at loggen starter") { monitor.settings.testStart > 0 }
-        rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
+        rule.waitUntilAtLeastOneExists(hasText("Valg for loggen"), 10_000)
         rule.waitUntilAtLeastOneExists(hasText("Laster ned"), 15_000) // fartstesten skal synes der loggen startes
         rule.onNodeWithText("Tester: Fiber").assertExists()
         shot("logg-gaar")
@@ -198,6 +200,7 @@ class AppTest {
         val ime = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime())
         assertEquals("Tastaturet ligger over knappene", false, ime)
         // Menyen på telefon flyter over nederste kant, så knappen trykkes direkte og ikke på et punkt på skjermen.
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lagre på enheten"))
         rule.onAllNodes(hasText("Lagre på enheten")).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         val ok = dev.wait(Until.findObject(By.res("android:id/button1")), 15_000)
         assertTrue("Mappevelgeren kom ikke", ok != null)
