@@ -3,7 +3,7 @@
 set -u
 size=$1
 rm -f /tmp/dish-down
-if [ "$size" = nettbrett ]; then adb shell wm size 2560x1600; adb shell wm density 320; fi
+if [ "$size" = nettbrett ]; then adb shell wm size 2560x1600; adb shell wm density 320; adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton; fi
 adb shell settings put global window_animation_scale 0
 adb logcat -c
 targets="1.1.1.1 8.8.8.8"

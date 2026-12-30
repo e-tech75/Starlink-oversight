@@ -49,7 +49,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -213,7 +217,20 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
             val left = safe.calculateStartPadding(dir) + if (wide) 108.dp else 0.dp
-            val top = safe.calculateTopPadding() + 60.dp
+            // Går en logg på et liggende nettbrett, får alt plass på ett bilde, og toppen slås sammen med loggens egen.
+            // Tastaturet er ikke med i regnestykket, ellers ville oppsettet byttet mens du skriver.
+            val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+            val room = (maxHeight - bars.calculateTopPadding() - bars.calculateBottomPadding() - 22.dp).coerceAtMost(900.dp)
+            val board = room.takeIf { tab == Tab.LOG && (live.demo || m.settings.testStart > 0) && maxWidth >= 1000.dp && it >= 670.dp && LocalDensity.current.fontScale <= 1.1f }
+            val top = safe.calculateTopPadding() + if (board == null) 60.dp else 4.dp
+            val bar: @Composable () -> Unit = {
+                if (live.demo) Pill(tr("Demotall", "Demo data")) else if (live.service) Pill(tr("Hele døgnet", "24/7"))
+                IconButton({ info = true }) {
+                    BadgedBox({ if (update is Update.Available) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
+                        Icon(Icons.Outlined.Info, if (update is Update.Available) tr("Info, ny versjon klar", "Info, new version ready") else "Info")
+                    }
+                }
+            }
             val pad = PaddingValues(left, 0.dp, safe.calculateEndPadding(dir), safe.calculateBottomPadding() + if (wide) 0.dp else 84.dp)
             Box(Modifier.fillMaxSize().hazeSource(haze).sky(live.grade())) {
                 Column(Modifier.fillMaxSize().padding(top = top)) {
@@ -222,11 +239,11 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
                         Tab.OUTAGES -> OutageScreen(live, m, pad)
                         Tab.DISH -> DishScreen(live, m, pad)
                         Tab.STATS -> StatsScreen(live, m, pad)
-                        Tab.LOG -> LogScreen(live, m, pad)
+                        Tab.LOG -> LogScreen(live, m, pad, board, bar)
                         Tab.SETTINGS -> SettingsScreen(live, m, pad, setLook, setEnglish)
                     }
                 }
-                Row(
+                if (board == null) Row(
                     Modifier.padding(start = left + 18.dp, end = safe.calculateEndPadding(dir) + 8.dp, top = safe.calculateTopPadding() + 4.dp).fillMaxWidth().height(56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -234,12 +251,7 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
                         if (tab == Tab.NOW) "Line Oversight" else tab.title, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (live.demo) Pill(tr("Demotall", "Demo data")) else if (live.service) Pill(tr("Hele døgnet", "24/7"))
-                    IconButton({ info = true }) {
-                        BadgedBox({ if (update is Update.Available) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
-                            Icon(Icons.Outlined.Info, if (update is Update.Available) tr("Info, ny versjon klar", "Info, new version ready") else "Info")
-                        }
-                    }
+                    bar()
                     if (!wide) IconButton({ idx = Tab.SETTINGS.ordinal }) { Icon(Icons.Outlined.Settings, Tab.SETTINGS.title) }
                 }
             }
