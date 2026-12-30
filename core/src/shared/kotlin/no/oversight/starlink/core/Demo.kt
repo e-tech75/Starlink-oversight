@@ -7,7 +7,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Oppdiktede tall, så appen kan prøves før antennen er på plass. Lagres aldri sammen med ekte målinger. */
-class DemoDish(private val now: () -> Long = System::currentTimeMillis) : DishSource {
+class DemoDish(private val now: () -> Long = ::nowMs) : DishSource {
     private val rnd = Random(7)
 
     /** Et kort brudd hvert fjerde minutt, så varsler og årsaker kan ses i bruk. */

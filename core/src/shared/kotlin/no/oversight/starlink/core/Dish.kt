@@ -170,7 +170,7 @@ object DishParser {
     )
 
     private fun clean(b: ByteArray) =
-        String(b, Charsets.ISO_8859_1).filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-" }.take(40)
+        b.map { (it.toInt() and 0xff).toChar() }.joinToString("").filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-" }.take(40)
 
     fun status(b: ByteArray): DishStatus? {
         val body = Pb.read(b)?.firstOrNull { it.nr == 2004 && it.wire == 2 } ?: return null
@@ -251,4 +251,12 @@ object DishParser {
         if (rows < 8 || cols < 8 || cells.size != rows * cols) return null
         return ObstructionMap(rows, cols, cells, f.firstOrNull { it.nr == 6 }?.raw == 1L)
     }
+}
+
+interface DishSource {
+    /** Kaster IOException når antennen ikke svarer. */
+    fun status(): DishStatus
+    fun history(): DishHistory
+    fun map(): ObstructionMap?
+    fun close() = Unit
 }

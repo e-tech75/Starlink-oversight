@@ -50,6 +50,9 @@ android {
     }
 }
 
+// Skjermene, målingen og databasen er felles med iOS. Det som er bundet til Android, ligger i src/main.
+android.sourceSets["main"].kotlin.srcDir("src/shared/kotlin")
+
 // Lisensen til tredjepart skal følge med hver kopi av appen. Den legges i APK-en som assets/NOTICE.md.
 val notice = tasks.register<Sync>("notice") {
     from(rootProject.file("NOTICE.md"))

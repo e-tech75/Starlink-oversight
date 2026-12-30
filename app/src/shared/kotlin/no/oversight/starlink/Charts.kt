@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.ObstructionMap
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import no.oversight.starlink.core.tr
 
 data class Pt(val t: Long, val v: Float?)
@@ -72,7 +73,7 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
 
     Column(modifier) {
         Text(
-            picked?.let { "${time(it.t)}: ${Math.round(it.v!!)} $unit" } ?: tr("Dra over grafen for å lese av", "Drag across the chart to read values"),
+            picked?.let { "${time(it.t)}: ${it.v!!.roundToInt()} $unit" } ?: tr("Dra over grafen for å lese av", "Drag across the chart to read values"),
             style = MaterialTheme.typography.labelMedium, color = if (picked == null) c.ink2 else c.ink,
         )
         Canvas(
@@ -100,7 +101,7 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
             var g = 0f
             while (g <= top + 0.01f) {
                 drawLine(c.grid, Offset(left, y(g)), Offset(size.width, y(g)), 1f)
-                val r = tm.measure(Math.round(g).toString(), style)
+                val r = tm.measure(g.roundToInt().toString(), style)
                 drawText(r, topLeft = Offset(left - r.size.width - 6.dp.toPx(), y(g) - r.size.height / 2f))
                 g += step
             }
@@ -110,7 +111,7 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
             drawText(b, topLeft = Offset(size.width - b.size.width, size.height - b.size.height))
             limit?.takeIf { it.second < top }?.let { (n, v) ->
                 drawLine(c.ink2, Offset(left, y(v)), Offset(size.width, y(v)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
-                val r = tm.measure("$n ${Math.round(v)}", style)
+                val r = tm.measure("$n ${v.roundToInt()}", style)
                 drawText(r, topLeft = Offset(size.width - r.size.width, y(v) - r.size.height - 2.dp.toPx()))
             }
             val path = Path()
@@ -183,7 +184,7 @@ fun BarChart(bars: List<Bar>, label: String, modifier: Modifier = Modifier) {
             var g = 0f
             while (g <= top + 0.001f) {
                 drawLine(c.grid, Offset(left, y(g)), Offset(size.width, y(g)), 1f)
-                val r = tm.measure(Math.round(g).toString(), style)
+                val r = tm.measure(g.roundToInt().toString(), style)
                 drawText(r, topLeft = Offset(left - r.size.width - 6.dp.toPx(), y(g) - r.size.height / 2f))
                 g += step
             }
@@ -238,7 +239,7 @@ fun SkyMap(map: ObstructionMap, modifier: Modifier = Modifier) {
 @Composable
 fun TurnDial(turn: Float, good: Boolean, modifier: Modifier = Modifier) {
     val c = LocalTokens.current
-    Canvas(modifier.aspectRatio(1f).semantics { contentDescription = tr("Avvik i retning: ${Math.round(turn)} grader", "Direction off by ${Math.round(turn)} degrees") }) {
+    Canvas(modifier.aspectRatio(1f).semantics { contentDescription = tr("Avvik i retning: ${turn.roundToInt()} grader", "Direction off by ${turn.roundToInt()} degrees") }) {
         val r = size.minDimension / 2 - 8.dp.toPx()
         val mid = Offset(size.width / 2, size.height / 2)
         drawCircle(c.grid, r, mid, style = Stroke(2.dp.toPx()))

@@ -1,9 +1,5 @@
 package no.oversight.starlink
 
-import android.content.Context
-import android.content.SharedPreferences
-import android.net.Network
-import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,17 +16,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
 import no.oversight.starlink.core.Cause
+import no.oversight.starlink.core.Day
 import no.oversight.starlink.core.DemoDish
-import no.oversight.starlink.core.DishClient
 import no.oversight.starlink.core.DishSource
 import no.oversight.starlink.core.DishStatus
 import no.oversight.starlink.core.Engine
 import no.oversight.starlink.core.EngineSink
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
+import no.oversight.starlink.core.IOException
 import no.oversight.starlink.core.Limits
 import no.oversight.starlink.core.LineLog
+import no.oversight.starlink.core.Lock
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.ObstructionMap
 import no.oversight.starlink.core.Outage
@@ -38,63 +37,53 @@ import no.oversight.starlink.core.Sample
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.Summary
 import no.oversight.starlink.core.Text
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.IOException
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.util.Locale
 import no.oversight.starlink.core.Words
 import no.oversight.starlink.core.en
 import no.oversight.starlink.core.mid
+import no.oversight.starlink.core.nanos
+import no.oversight.starlink.core.nowMs
 import no.oversight.starlink.core.tr
 
-class Settings(context: Context) {
-    val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-
+class Settings(val prefs: Prefs) {
     var demo: Boolean by bool("demo", false)
     var alwaysOn: Boolean by bool("always_on", false)
     /** Mål også når antennen ikke er funnet, for eksempel på fiber før bytte. */
     var anyNetwork: Boolean by bool("any_network", false)
     var autoSpeed: Boolean by bool("auto_speed", false)
     var look: Look
-        get() = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.NIGHT
-        set(v) = prefs.edit { putString("look", v.name) }
+        get() = Look.entries.firstOrNull { it.name == prefs.string("look") } ?: Look.NIGHT
+        set(v) = prefs.put("look", v.name)
     /** Følger språket på enheten til brukeren velger selv. */
     var english: Boolean
-        get() = when (prefs.getString("lang", null)) { "en" -> true; "no" -> false; else -> Locale.getDefault().language !in setOf("nb", "nn", "no") }
-        set(v) { prefs.edit { putString("lang", if (v) "en" else "no") }; Lang.english = v }
+        get() = when (prefs.string("lang")) { "en" -> true; "no" -> false; else -> deviceLanguage() !in setOf("nb", "nn", "no") }
+        set(v) { prefs.put("lang", if (v) "en" else "no"); Lang.english = v }
     /** Navnet på loggen som går, eller den neste. */
     var name: String
-        get() = prefs.getString("name", "").orEmpty()
-        set(v) = prefs.edit { putString("name", v) }
+        get() = prefs.string("name").orEmpty()
+        set(v) = prefs.put("name", v)
     var by: String
-        get() = prefs.getString("by", "").orEmpty()
-        set(v) = prefs.edit { putString("by", v) }
+        get() = prefs.string("by").orEmpty()
+        set(v) = prefs.put("by", v)
 
     /** Ferdige logger, nyeste først. */
     var logs: List<LineLog>
-        get() = runCatching {
-            val a = JSONArray(prefs.getString("logs", "[]"))
-            List(a.length()) { i ->
-                a.getJSONObject(i).run { LineLog(getString("name"), getLong("start"), getLong("end"), if (has("obstructed")) getDouble("obstructed").toFloat() else null, optString("dish")) }
-            }
-        }.getOrDefault(emptyList())
-        set(v) = prefs.edit {
-            putString("logs", JSONArray(v.map { JSONObject().put("name", it.name).put("start", it.start).put("end", it.end).put("dish", it.dish).apply { it.obstructedPct?.let { o -> put("obstructed", o.toDouble()) } } }).toString())
-        }
+        get() = runCatching { logsFromJson(prefs.string("logs") ?: "[]") }.getOrDefault(emptyList())
+        set(v) = prefs.put("logs", logsToJson(v))
     var testStart: Long
-        get() = prefs.getLong("test_start", 0)
-        set(v) = prefs.edit { putLong("test_start", v) }
+        get() = prefs.long("test_start", 0)
+        set(v) = prefs.put("test_start", v)
     var testHours: Int
-        get() = prefs.getInt("test_hours", 72)
-        set(v) = prefs.edit { putInt("test_hours", v) }
+        get() = prefs.int("test_hours", 72)
+        set(v) = prefs.put("test_hours", v)
 
     private fun bool(key: String, def: Boolean) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {
-        override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getBoolean(key, def)
-        override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: Boolean) = prefs.edit { putBoolean(key, value) }
+        override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.bool(key, def)
+        override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: Boolean) = prefs.put(key, value)
     }
 }
+
+/** Hjemmenettet. Alle målinger bindes hit, ellers ville telefonen brukt mobilnettet når Starlink er nede. */
+data class Lan(val net: Net, val gateway: String?, val wifi: Boolean, val rssi: Int?, val linkMbps: Int?)
 
 enum class Mode { STOPPED, NO_LAN, NOT_STARLINK, OK, DOWN }
 
@@ -141,16 +130,17 @@ data class Live(
 
 /** Kjører målingene. Går så lenge appen er synlig eller tjenesten er på. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class Monitor(private val app: Context, val settings: Settings, private val watcher: LanWatcher, private val alerts: Alerts) {
+class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher: LanWatcher, private val alerts: Alerts) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val single = Dispatchers.IO.limitedParallelism(1) // motoren og databasen tåler bare én om gangen
+    private val single = io.limitedParallelism(1) // motoren og databasen tåler bare én om gangen
     private val _live = MutableStateFlow(Live())
     val live: StateFlow<Live> = _live.asStateFlow()
 
-    private var realDb = Db(app, "oversight.db")
-    private var demoDb = Db(app, "demo.db")
+    private var realDb = Db(open("oversight.db"))
+    private var demoDb = Db(open("demo.db"))
     val db: Db get() = if (settings.demo) demoDb else realDb
 
+    private val lock = Lock()
     private var visible = false
     private var service = false
     private var job: Job? = null
@@ -159,15 +149,13 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     fun setVisible(v: Boolean) { visible = v; refresh() }
     fun setService(v: Boolean) { service = v; _live.update { it.copy(service = v) }; refresh() }
 
-    @Synchronized
-    private fun refresh() {
+    private fun refresh() = lock.use {
         val want = visible || service
         if (want && job?.isActive != true) job = scope.launch { run() }
         if (!want) { job?.cancel(); job = null }
     }
 
-    @Synchronized
-    private fun restart() {
+    private fun restart() = lock.use {
         val old = job
         job = null
         old?.cancel()
@@ -181,46 +169,43 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
             job?.let { it.cancel(); it.join() }
             withContext(single) {
                 settings.demo = on
-                if (on) DemoDish.seed(System.currentTimeMillis()).let { demoDb.seed(it.minutes, it.outages, it.speeds) }
+                if (on) DemoDish.seed(nowMs()).let { demoDb.seed(it.minutes, it.outages, it.speeds) }
             }
             _live.value = Live(demo = on, service = service, rev = _live.value.rev + 1)
             restart()
         }
     }
 
-    suspend fun <T> read(f: (Db) -> T): T = withContext(Dispatchers.IO) { f(db) }
+    suspend fun <T> read(f: (Db) -> T): T = withContext(io) { f(db) }
 
     fun clearAll() { scope.launch(single) { db.clear(); if (!settings.demo) settings.logs = emptyList(); changed() } }
 
     // ---------- logg ----------
 
     /** Loggen som går, slik den er akkurat nå. */
-    fun current(l: Live = _live.value, now: Long = System.currentTimeMillis()): LineLog =
+    fun current(l: Live = _live.value, now: Long = nowMs()): LineLog =
         LineLog(settings.name.ifBlank { defaultName(l) }, settings.testStart, minOf(now, settings.testStart + settings.testHours * 3_600_000L), l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty())
 
     fun defaultName(l: Live) = if (l.dishKnown) "Starlink" else tr("Dagens linje", "Current line")
 
-    @Synchronized
-    fun startLog() {
-        if (settings.testStart != 0L) return
+    fun startLog() = lock.use {
+        if (settings.testStart != 0L) return@use
         if (settings.name.isBlank()) settings.name = defaultName(_live.value)
-        settings.testStart = System.currentTimeMillis()
+        settings.testStart = nowMs()
         changed()
         speedTest()
     }
 
     /** Legger loggen i lista over ferdige, med sikten slik den er nå. */
-    @Synchronized
-    fun stopLog() {
-        if (settings.testStart == 0L) return
+    fun stopLog() = lock.use {
+        if (settings.testStart == 0L) return@use
         settings.logs = listOf(current()) + settings.logs
         settings.testStart = 0
         settings.name = ""
         changed()
     }
 
-    @Synchronized
-    fun deleteLog(log: LineLog) { settings.logs = settings.logs - log; changed() }
+    fun deleteLog(log: LineLog) = lock.use { settings.logs = settings.logs - log; changed() }
 
     private fun changed() = _live.update { it.copy(rev = it.rev + 1) }
 
@@ -232,7 +217,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
             override fun onMinute(m: Minute) {
                 store.add(m)
                 val s = settings
-                if (!demo && s.testStart > 0 && System.currentTimeMillis() >= s.testStart + s.testHours * 3_600_000L) stopLog()
+                if (!demo && s.testStart > 0 && nowMs() >= s.testStart + s.testHours * 3_600_000L) stopLog()
                 changed()
             }
             override fun onOutageStart(start: Long, cause: Cause) { if (!demo) alerts.outageStart(start, cause) }
@@ -243,7 +228,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
             }
         })
         _live.update { Live(demo = demo, service = service, rev = it.rev) }
-        withContext(single) { store.prune(System.currentTimeMillis()) }
+        withContext(single) { store.prune(nowMs()) }
         try {
             kotlinx.coroutines.coroutineScope {
                 launch { probeLoop(engine, demo, fake) }
@@ -257,13 +242,13 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     }
 
     private suspend fun probeLoop(engine: Engine, demo: Boolean, fake: DemoDish) = kotlinx.coroutines.coroutineScope {
-        var net: Network? = null
+        var net: Net? = null
         var turn = 0
         while (isActive) {
-            val began = System.nanoTime()
-            val now = System.currentTimeMillis()
+            val began = nanos()
+            val now = nowMs()
             val found = if (demo) null else watcher.lan.value
-            val lan = found?.takeIf { withContext(Dispatchers.IO) { Probe.allowed(it.net) } }
+            val lan = found?.takeIf { withContext(io) { Probe.allowed(it.net) } }
             _live.update { it.copy(blocked = found != null && lan == null) }
             if (!demo && lan?.net != net) {
                 net = lan?.net
@@ -278,10 +263,10 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                 sample = Sample(now, false, null)
                 _live.update { it.copy(mode = Mode.NO_LAN, lan = null) }
             } else {
-                val gw = async(Dispatchers.IO) { lan.gateway?.let { Probe.gateway(lan.net, it) } }
+                val gw = async(io) { lan.gateway?.let { Probe.gateway(lan.net, it) } }
                 val first = Probe.targets[turn % 2]
-                val a = withContext(Dispatchers.IO) { Probe.connect(lan.net, first, 443) }
-                val b = if (a == null) withContext(Dispatchers.IO) { Probe.connect(lan.net, Probe.targets[(turn + 1) % 2], 443) } else null
+                val a = withContext(io) { Probe.connect(lan.net, first, 443) }
+                val b = if (a == null) withContext(io) { Probe.connect(lan.net, Probe.targets[(turn + 1) % 2], 443) } else null
                 val g = gw.await()
                 val known = _live.value.gwKnown || g != null
                 _live.update { it.copy(lan = watcher.lan.value ?: lan, gwMs = g, gwKnown = known) }
@@ -301,13 +286,13 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                     pings = if (lan == null && !demo) it.pings else (it.pings + (now to sample.netMs)).takeLast(LIVE_POINTS),
                 )
             }
-            delay((STEP - (System.nanoTime() - began) / 1_000_000).coerceAtLeast(200))
+            delay((STEP - (nanos() - began) / 1_000_000).coerceAtLeast(200))
         }
     }
 
     private suspend fun dishLoop(engine: Engine, store: Db, demo: Boolean, fake: DemoDish) = kotlinx.coroutines.coroutineScope {
-        var net: Network? = null
-        var client: DishClient? = null
+        var net: Net? = null
+        var client: DishSource? = null
         var lastHistory = 0L
         var fails = 0
         var before: DishStatus? = null
@@ -317,14 +302,14 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                 if (!demo && lan?.net != net) {
                     client?.close()
                     net = lan?.net
-                    client = lan?.let { DishClient(it.net.socketFactory) }
+                    client = lan?.let { dishSource(it.net) }
                     lastHistory = 0
                     fails = 0
                 }
                 val src: DishSource? = if (demo) fake else client
-                val now = System.currentTimeMillis()
-                val s = src?.let { withContext(Dispatchers.IO) { try { it.status() } catch (_: IOException) { null } } }
-                if (src != null) withContext(single) { engine.onDish(System.currentTimeMillis(), s) }
+                val now = nowMs()
+                val s = src?.let { withContext(io) { try { it.status() } catch (_: IOException) { null } } }
+                if (src != null) withContext(single) { engine.onDish(nowMs(), s) }
                 if (s != null) {
                     fails = 0
                     if (!demo) withContext(single) { compare(before, s, store) }
@@ -347,7 +332,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     }
 
     private suspend fun history(src: DishSource, store: Db, demo: Boolean) {
-        val (h, m) = withContext(Dispatchers.IO) {
+        val (h, m) = withContext(io) {
             val h = try { src.history() } catch (_: IOException) { null }
             val m = try { src.map() } catch (_: IOException) { null }
             h to m
@@ -356,9 +341,9 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         if (h == null || demo) return
         withContext(single) {
             store.mergeDish(h.outages)
-            val since = settings.prefs.getLong("counter", -1)
-            if (since >= 0) h.bytesSince(since).let { (d, u) -> store.addUsage(LocalDate.now(), d, u) }
-            settings.prefs.edit { putLong("counter", h.counter) }
+            val since = settings.prefs.long("counter", -1)
+            if (since >= 0) h.bytesSince(since).let { (d, u) -> store.addUsage(Day.of(nowMs()), d, u) }
+            settings.prefs.put("counter", h.counter)
         }
         changed()
     }
@@ -366,20 +351,20 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     /** Logger endringer på antennen, og varsler om dem som betyr noe. */
     private fun compare(a: DishStatus?, b: DishStatus, store: Db) {
         fun log(title: Words, text: Words, notify: Boolean) {
-            store.add(Event(System.currentTimeMillis(), title, text))
+            store.add(Event(nowMs(), title, text))
             if (notify) alerts.event(title.text, text.text)
             changed()
         }
         val p = settings.prefs
-        val sw = p.getString("sw", null)
+        val sw = p.string("sw")
         if (b.software.isNotEmpty() && b.software != sw) {
             if (sw != null) log("Ny programvare i antennen" en "New dish software", "Fra $sw til ${b.software}. Følg med på ping og fart de neste dagene." en "From $sw to ${b.software}. Keep an eye on ping and speed over the next few days.", false)
-            p.edit { putString("sw", b.software) }
+            p.put("sw", b.software)
         }
-        val boots = p.getInt("boots", -1)
+        val boots = p.int("boots", -1)
         if (b.bootCount != null && b.bootCount != boots) {
             if (boots >= 0) log("Antennen startet på nytt" en "Dish restarted", "Årsak: ${b.bootReason?.no ?: "ikke oppgitt av antennen"}." en "Cause: ${b.bootReason?.en ?: "not given by the dish"}.", true)
-            p.edit { putInt("boots", b.bootCount!!) }
+            p.put("boots", b.bootCount!!)
         }
         for (n in b.alerts - a?.alerts.orEmpty().toSet()) log(n.names, n.help, n.serious)
         if (a != null) for (n in a.alerts - b.alerts.toSet()) log("Over: ${n.names.no.mid()}" en "Cleared: ${n.names.en.mid()}", "Antennen melder ikke lenger dette." en "The dish no longer reports this.", false)
@@ -400,11 +385,11 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                     _live.update { it.copy(speedPhase = if (i < 4) tr("Laster ned", "Downloading") else tr("Laster opp", "Uploading"), speedNow = if (i < 4) 180f + 9 * i else 18f + i) }
                     delay(300)
                 }
-                withContext(single) { store.add(Speed(System.currentTimeMillis(), 214f, 24f, 32f)) }
+                withContext(single) { store.add(Speed(nowMs(), 214f, 24f, 32f)) }
             } else {
                 val lan = watcher.lan.value ?: throw IOException(tr("enheten er ikke på hjemmenettet", "this device is not on the home network"))
-                val r = withContext(Dispatchers.IO) {
-                    SpeedTest(lan.net).run(System.currentTimeMillis(), _live.value.net) { n, v -> _live.update { it.copy(speedPhase = n, speedNow = v) } }
+                val r = withContext(io) {
+                    SpeedTest(lan.net).run(nowMs(), _live.value.net) { n, v -> _live.update { it.copy(speedPhase = n, speedNow = v) } }
                 }
                 withContext(single) { store.add(r) }
             }
@@ -423,11 +408,11 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         while (true) {
             delay(60_000)
             if (!settings.autoSpeed || _live.value.mode != Mode.OK) continue
-            val now = LocalDateTime.now()
-            val slot = SLOTS.lastOrNull { now.hour >= it && now.hour < it + 3 } ?: continue
-            val key = "${now.toLocalDate()}-$slot"
-            if (settings.prefs.getString("speed_slot", "") == key) continue
-            settings.prefs.edit { putString("speed_slot", key) }
+            val now = nowMs()
+            val slot = SLOTS.lastOrNull { Day.hour(now) in it until it + 3 } ?: continue
+            val key = "${Day.of(now)}-$slot"
+            if (settings.prefs.string("speed_slot") == key) continue
+            settings.prefs.put("speed_slot", key)
             speed(store)
         }
     }

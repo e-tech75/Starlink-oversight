@@ -1,7 +1,5 @@
 package no.oversight.starlink.core
 
-import java.io.ByteArrayOutputStream
-
 /** Minimal protobuf-leser. Vi leser bare noen få felt, og slipper å dra inn hele protokollfila fra Starlink. */
 object Pb {
     class Field(val nr: Int, val wire: Int, val raw: Long, val bytes: ByteArray) {
@@ -89,25 +87,34 @@ object Pb {
 
 /** Skriver protobuf. Brukes til spørsmålene til antennen, og av testene. */
 class PbWriter {
-    private val o = ByteArrayOutputStream()
+    private var o = ByteArray(64)
+    private var n = 0
+
+    private fun put(b: ByteArray) {
+        if (n + b.size > o.size) o = o.copyOf(maxOf(o.size * 2, n + b.size))
+        b.copyInto(o, n)
+        n += b.size
+    }
+
+    private fun put(b: Int) = put(byteArrayOf(b.toByte()))
 
     private fun varint(value: Long) {
         var v = value
         while (v and 0x7f.inv() != 0L) {
-            o.write(((v and 0x7f) or 0x80).toInt())
+            put(((v and 0x7f) or 0x80).toInt())
             v = v ushr 7
         }
-        o.write(v.toInt())
+        put(v.toInt())
     }
 
-    private fun fixed32(bits: Int) = repeat(4) { o.write(bits ushr (8 * it)) }
+    private fun fixed32(bits: Int) = repeat(4) { put(bits ushr (8 * it)) }
 
     fun int(nr: Int, v: Long) = apply { varint(nr.toLong() shl 3); varint(v) }
     fun bool(nr: Int, v: Boolean) = int(nr, if (v) 1 else 0)
     fun float(nr: Int, v: Float) = apply { varint(nr.toLong() shl 3 or 5); fixed32(v.toRawBits()) }
-    fun bytes(nr: Int, v: ByteArray) = apply { varint(nr.toLong() shl 3 or 2); varint(v.size.toLong()); o.write(v) }
-    fun text(nr: Int, v: String) = bytes(nr, v.toByteArray())
+    fun bytes(nr: Int, v: ByteArray) = apply { varint(nr.toLong() shl 3 or 2); varint(v.size.toLong()); put(v) }
+    fun text(nr: Int, v: String) = bytes(nr, v.encodeToByteArray())
     fun msg(nr: Int, f: PbWriter.() -> Unit) = bytes(nr, PbWriter().apply(f).build())
     fun floats(nr: Int, v: FloatArray) = bytes(nr, PbWriter().apply { v.forEach { fixed32(it.toRawBits()) } }.build())
-    fun build(): ByteArray = o.toByteArray()
+    fun build(): ByteArray = o.copyOf(n)
 }

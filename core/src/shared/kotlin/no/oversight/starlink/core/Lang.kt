@@ -1,12 +1,10 @@
 package no.oversight.starlink.core
 
-import java.util.Locale
+import kotlin.concurrent.Volatile
 
 /** Språket i appen. Settes ved oppstart, og når brukeren velger. */
 object Lang {
     @Volatile var english = false
-    private val norwegian = Locale.forLanguageTag("nb-NO")
-    val locale: Locale get() = if (english) Locale.UK else norwegian
 }
 
 /** Velger språk med en gang. Brukes for tekst som bare vises. */

@@ -45,6 +45,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import no.oversight.starlink.core.Grade
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -152,7 +153,7 @@ fun Dial(big: String, unit: String, title: String, sub: String, part: Float, gra
                     135f, 270f * fill, false, at, box, style = Stroke(w, cap = StrokeCap.Round),
                 )
                 listOf(-48f to 6f, 195f to 4f, 38f to 4f).forEach { (deg, dot) ->
-                    val a = Math.toRadians((deg + turn).toDouble())
+                    val a = (deg + turn) * PI / 180
                     val o = Offset(mid.x + orbit * cos(a).toFloat(), mid.y + orbit * sin(a).toFloat())
                     if (dot > 5) drawCircle(to.copy(alpha = 0.2f), 13.dp.toPx(), o)
                     drawCircle(to, dot.dp.toPx(), o)

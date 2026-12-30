@@ -1,10 +1,6 @@
 package no.oversight.starlink.core
 
-import java.text.DecimalFormatSymbols
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import kotlin.math.floor
 
 enum class Grade(private val words: Words) {
     GOOD("Bra" en "Good"), OK("Greit" en "Fair"), BAD("Ikke bra" en "Poor"), NONE("For lite målt" en "Not enough data");
@@ -110,7 +106,7 @@ object Text {
     ) + s.fits().map { Line(it.name, it.grade.label, it.grade) } + Line(tr("Målt", "Measured"), duration(s.coveredMs))
 
     /** To logger side om side. Kolonnene er rette i skrift med fast bredde. */
-    fun compare(a: Pair<LineLog, Summary>, b: Pair<LineLog, Summary>, by: String = "", zone: ZoneId = ZoneId.systemDefault()): String = buildString {
+    fun compare(a: Pair<LineLog, Summary>, b: Pair<LineLog, Summary>, by: String = "", zone: Zone = localZone): String = buildString {
         appendLine(tr("LINJERAPPORT: SAMMENLIGNING", "LINE REPORT: COMPARISON"))
         if (by.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $by")
         for ((l, s) in listOf(a, b)) appendLine("${l.name}: ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
@@ -124,16 +120,16 @@ object Text {
     }
 
     /** Filnavn uten tegn som skaper trøbbel. */
-    fun fileName(kind: String, name: String, t: Long, ext: String, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun fileName(kind: String, name: String, t: Long, ext: String, zone: Zone = localZone): String {
         val n = name.lowercase().replace("æ", "ae").replace("ø", "o").replace("å", "a").replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40)
-        return listOf(kind, n, DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(t).atZone(zone))).filter { it.isNotEmpty() }.joinToString("-") + ".$ext"
+        return listOf(kind, n, Day.of(t, zone).toString()).filter { it.isNotEmpty() }.joinToString("-") + ".$ext"
     }
 
-    fun stamp(t: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-        DateTimeFormatter.ofPattern(tr("d. MMM HH:mm:ss", "d MMM HH:mm:ss"), Lang.locale).format(Instant.ofEpochMilli(t).atZone(zone))
+    fun stamp(t: Long, zone: Zone = localZone): String =
+        timeText(t, tr("d. MMM HH:mm:ss", "d MMM HH:mm:ss"), zone)
 
-    fun day(t: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-        DateTimeFormatter.ofPattern(tr("d. MMM yyyy HH:mm", "d MMM yyyy HH:mm"), Lang.locale).format(Instant.ofEpochMilli(t).atZone(zone))
+    fun day(t: Long, zone: Zone = localZone): String =
+        timeText(t, tr("d. MMM yyyy HH:mm", "d MMM yyyy HH:mm"), zone)
 
     fun duration(ms: Long): String {
         val s = (ms + 500) / 1000
@@ -146,14 +142,14 @@ object Text {
     }
 
     fun num(v: Float?, unit: String = "", decimals: Int = 0): String =
-        if (v == null) tr("ikke målt", "not measured") else String.format(Lang.locale, "%.${decimals}f", v) + if (unit.isEmpty()) "" else if (unit == "%") tr(" %", "%") else " $unit"
+        if (v == null) tr("ikke målt", "not measured") else decimals(v.toDouble(), decimals) + if (unit.isEmpty()) "" else if (unit == "%") tr(" %", "%") else " $unit"
 
     /** Avrundes ned, så 99,996 % aldri vises som 100 %. */
-    fun uptime(v: Float?): String = if (v == null) tr("ikke målt", "not measured") else String.format(Lang.locale, tr("%.2f %%", "%.2f%%"), Math.floor(v * 100.0) / 100)
+    fun uptime(v: Float?): String = if (v == null) tr("ikke målt", "not measured") else decimals(floor(v * 100.0) / 100, 2) + tr(" %", "%")
 
-    fun bytes(b: Long): String = if (b >= 1_000_000_000) String.format(Lang.locale, "%.1f GB", b / 1e9) else String.format(Lang.locale, "%.0f MB", b / 1e6)
+    fun bytes(b: Long): String = if (b >= 1_000_000_000) decimals(b / 1e9, 1) + " GB" else decimals(b / 1e6, 0) + " MB"
 
-    fun report(s: Summary, log: LineLog, by: String = "", zone: ZoneId = ZoneId.systemDefault()): String = buildString {
+    fun report(s: Summary, log: LineLog, by: String = "", zone: Zone = localZone): String = buildString {
         appendLine(tr("LINJERAPPORT", "LINE REPORT") + ": ${log.name}")
         if (by.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $by")
         appendLine(tr("Periode", "Period") + ": ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
@@ -183,16 +179,16 @@ object Text {
      * Excel velger skilletegn etter regionen på maskinen, ikke etter språket i appen.
      * Der desimaltegnet er komma, skilles feltene med semikolon.
      */
-    fun csv(outages: List<Outage>, zone: ZoneId = ZoneId.systemDefault(), comma: Boolean = DecimalFormatSymbols.getInstance().decimalSeparator == ','): String = buildString {
-        val f = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
+    fun csv(outages: List<Outage>, zone: Zone = localZone, comma: Boolean = usesComma()): String = buildString {
+        fun at(t: Long) = "${Day.of(t, zone)} ${timeText(t, "HH:mm:ss", zone)}"
         val sep = if (comma) ";" else ","
         fun row(vararg v: String) = append(v.joinToString(sep)).append("\r\n")
         append('\uFEFF')
         row("Start", tr("Slutt", "End"), tr("Sekunder", "Seconds"), tr("Årsak", "Cause"), tr("Detalj", "Detail"), tr("Kilde", "Source"))
         outages.sortedBy { it.start }.forEach {
             row(
-                f.format(Instant.ofEpochMilli(it.start).atZone(zone)), f.format(Instant.ofEpochMilli(it.end).atZone(zone)),
-                String.format(Locale.ROOT, "%.1f", it.durationMs / 1000.0).let { n -> if (comma) n.replace('.', ',') else n },
+                at(it.start), at(it.end),
+                decimals(it.durationMs / 1000.0, 1).replace(',', '.').let { n -> if (comma) n.replace('.', ',') else n },
                 it.cause.title, DishReason.show(it.detail), if (it.fromDish) tr("Antennens logg", "Dish log") else tr("Appen", "App"),
             )
         }

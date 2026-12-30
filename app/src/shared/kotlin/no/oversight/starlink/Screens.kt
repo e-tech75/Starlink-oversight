@@ -40,7 +40,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.Cause
+import no.oversight.starlink.core.Day
 import no.oversight.starlink.core.DishReason
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
@@ -58,22 +58,19 @@ import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.Summary
 import no.oversight.starlink.core.alignment
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import no.oversight.starlink.core.Text as T
 import no.oversight.starlink.core.mid
+import no.oversight.starlink.core.nowMs
+import no.oversight.starlink.core.timeText
 import no.oversight.starlink.core.tr
 
-private const val DAY = 86_400_000L
-private val clock = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
-private val short get() = DateTimeFormatter.ofPattern(tr("d. MMM HH:mm", "d MMM HH:mm"), Lang.locale)
-private fun date(d: LocalDate) = if (Lang.english) DateTimeFormatter.ofPattern("d MMM", Lang.locale).format(d) else "${d.dayOfMonth}.${d.monthValue}"
-private fun DateTimeFormatter.at(t: Long) = format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()))
+private const val DAY = Day.MS
+private val clock = Stamp { "HH:mm:ss" }
+private val short = Stamp { tr("d. MMM HH:mm", "d MMM HH:mm") }
+private class Stamp(val pattern: () -> String) { fun at(t: Long) = timeText(t, pattern()) }
+private fun date(d: Day) = if (Lang.english) timeText(d.startMs(), "d MMM") else "${d.dayOfMonth}.${d.month}"
 
 private fun load(db: Db, from: Long, to: Long) = Summary.of(from, to, db.minutes(from, to), db.outages(from, to), db.speeds(from, to))
 private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
@@ -82,7 +79,7 @@ private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" els
 
 @Composable
 fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
-    val sum by dbState(m, l.rev, l.demo, null as Summary?) { System.currentTimeMillis().let { n -> load(it, n - DAY, n) } }
+    val sum by dbState(m, l.rev, l.demo, null as Summary?) { nowMs().let { n -> load(it, n - DAY, n) } }
     var always by remember { mutableStateOf(m.settings.alwaysOn) }
     val setAlways = rememberAlwaysOn(m) { always = it }
     val grade = l.grade()
@@ -135,7 +132,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
             Path(
                 listOf(
                     if (l.lan?.wifi == false) Hop(Icons.Outlined.Cable, tr("Kabel", "Cable"), tr("tilkoblet", "connected"), Grade.GOOD)
-                    else Hop(Icons.Outlined.Wifi, "Wi-Fi", rssi?.let { "$it dBm" } ?: tr("ikke målt", "no data"), Limits.high(rssi?.toFloat(), -65f, -75f)),
+                    else Hop(Icons.Outlined.Wifi, "Wi-Fi", rssi?.let { "$it dBm" } ?: if (l.lan != null && !BACKGROUND) tr("tilkoblet", "connected") else tr("ikke målt", "no data"), Limits.high(rssi?.toFloat(), -65f, -75f)),
                     Hop(
                         Icons.Outlined.Router, tr("Ruter", "Router"), if (!l.gwKnown) tr("ikke målt", "no data") else l.gwMs?.let { T.num(it, "ms") } ?: tr("svarer ikke", "no reply"),
                         if (!l.gwKnown) Grade.NONE else if (l.gwMs == null) Grade.BAD else Limits.router(l.gwMs),
@@ -175,6 +172,11 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
         SpeedCard(l, m)
 
         if (!always && !l.demo) card(tr("Følg med hele døgnet", "Watch around the clock")) {
+            if (!BACKGROUND) {
+                Note(tr("iPhone og iPad måler bare mens appen er framme. Hold skjermen på og la enheten stå på lader med appen åpen, så går målingen videre.", "iPhone and iPad measure only while the app is on screen. Keep the screen on and leave the device charging with the app open, and measuring continues."))
+                Action(tr("Hold skjermen på", "Keep the screen on")) { setAlways(true) }
+                return@card
+            }
             Note(tr("Nå måler appen bare mens den er åpen. Slå på døgnmåling på enheten som står hjemme, helst et nettbrett på lader.", "The app now measures only while it is open. Turn on 24/7 measuring on the device that stays at home, ideally a tablet on its charger."))
             Action(tr("Slå på døgnmåling", "Turn on 24/7 measuring")) { setAlways(true) }
         }
@@ -204,8 +206,8 @@ private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScop
 fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
     var days by rememberSaveable { mutableIntStateOf(7) }
     var shortOnes by rememberSaveable { mutableStateOf(false) }
-    val c = LocalContext.current
-    val all by dbState(m, l.rev, days to l.demo, emptyList<Outage>()) { System.currentTimeMillis().let { n -> it.outages(n - days * DAY, n) } }
+    val share = rememberShare()
+    val all by dbState(m, l.rev, days to l.demo, emptyList<Outage>()) { nowMs().let { n -> it.outages(n - days * DAY, n) } }
     val events by dbState(m, l.rev, l.demo, emptyList<Event>()) { it.events(30) }
     val app = all.filter { !it.fromDish }
     val merged = all.filter { d -> !d.fromDish || app.none { it.overlaps(d.start, d.end) } }
@@ -224,7 +226,7 @@ fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
             val groups = list.groupBy { it.cause }.entries.sortedByDescending { e -> e.value.sumOf { it.durationMs } }
             groups.forEach { (k, v) -> Fact(k.title, "${tr("${v.size} brudd", plural(v.size, "outage", "outages"))}, ${T.duration(v.sumOf { it.durationMs })}") }
             Note(groups.first().key.advice)
-            Action(tr("Del bruddlogg til Excel", "Share outage log for Excel"), primary = false) { c.share(tr("starlink-brudd.csv", "starlink-outages.csv"), "text/csv", T.csv(list)) }
+            Action(tr("Del bruddlogg til Excel", "Share outage log for Excel"), primary = false) { share(tr("starlink-brudd.csv", "starlink-outages.csv"), "text/csv", T.csv(list)) }
         }
         items(list, key = { it.id }) { o ->
             Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp)) {
@@ -319,28 +321,28 @@ fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
 // ---------- Statistikk ----------
 
-private class StatData(val sum: Summary, val points: List<Pt>, val hours: List<Bar>, val days: List<Pair<LocalDate, Float?>>)
+private class StatData(val sum: Summary, val points: List<Pt>, val hours: List<Bar>, val days: List<Pair<Day, Float?>>)
 
 private fun stats(db: Db, days: Int): StatData {
-    val now = System.currentTimeMillis()
+    val now = nowMs()
     val from = now - days * DAY
     val mm = db.minutes(from, now)
-    val zone = ZoneId.systemDefault()
     val step = days * DAY / 240
     val points = mm.groupBy { it.t / step }.map { (k, v) -> Pt(k * step, Summary.median(v.mapNotNull { it.ping })) }.sortedBy { it.t }
-    val byHour: Map<Int, List<Minute>> = mm.groupBy { Instant.ofEpochMilli(it.t).atZone(zone).hour }
+    val byHour: Map<Int, List<Minute>> = mm.groupBy { Day.hour(it.t) }
     val hours = List(24) { h ->
         val v = byHour[h].orEmpty().mapNotNull { it.ping }.takeIf { it.size >= 5 }?.let { Summary.median(it) }
-        Bar("%02d".format(h), v, tr("Kl. %02d: %s", "%02d:00: %s").format(h, T.num(v, "ms")))
+        val hh = "$h".padStart(2, '0')
+        Bar(hh, v, tr("Kl. $hh", "$hh:00") + ": ${T.num(v, "ms")}")
     }
-    val today = LocalDate.now()
+    val today = Day.of(now)
     val old = db.minutes(now - 30 * DAY, now)
     val out = db.outages(now - 30 * DAY, now)
-    val byDay = old.groupBy { Instant.ofEpochMilli(it.t).atZone(zone).toLocalDate() }
+    val byDay = old.groupBy { Day.of(it.t) }
     val cal = (29 downTo 0).map { n ->
-        val d = today.minusDays(n.toLong())
-        val a = d.atStartOfDay(zone).toInstant().toEpochMilli()
-        val b = d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        val d = today - n
+        val a = d.startMs()
+        val b = (d + 1).startMs() - 1
         val s = Summary.of(a, b, byDay[d].orEmpty(), out.filter { it.start in a..b }, emptyList())
         d to if (s.enough) s.uptimePct else null
     }
@@ -351,7 +353,7 @@ private fun stats(db: Db, days: Int): StatData {
 @Composable
 fun StatsScreen(l: Live, m: Monitor, pad: PaddingValues) {
     var days by rememberSaveable { mutableIntStateOf(1) }
-    var day by remember { mutableStateOf<Pair<LocalDate, Float?>?>(null) }
+    var day by remember { mutableStateOf<Pair<Day, Float?>?>(null) }
     val data by dbState(m, l.rev, days to l.demo, null as StatData?) { stats(it, days) }
     val t = LocalTokens.current
     Cards(pad) {
@@ -405,7 +407,7 @@ private class LogData(val now: Summary?, val day: Summary, val old: List<Pair<Li
 @Composable
 fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
     val st = m.settings
-    val c = LocalContext.current
+    val share = rememberShare()
     var name by remember(l.rev) { mutableStateOf(st.name) }
     var by by remember { mutableStateOf(st.by) }
     var hours by remember { mutableIntStateOf(st.testHours) }
@@ -417,12 +419,12 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
     val keyboard = LocalSoftwareKeyboardController.current
     val saveText = rememberSaver("text/plain")
     val saveCsv = rememberSaver("text/csv")
-    val now = System.currentTimeMillis()
+    val now = nowMs()
     val running = l.demo || st.testStart > 0
     val log = if (l.demo) LineLog("Starlink", now - 3 * DAY, now, l.dish?.obstructedPct, "demo") else m.current(l, now)
     val old = remember(l.rev, l.demo) { if (l.demo) listOf(LineLog("Fiber", now - 7 * DAY, now - 4 * DAY)) else st.logs }
     val data by dbState(m, l.rev, Triple(running, old, l.demo), null as LogData?) { db ->
-        val n = System.currentTimeMillis()
+        val n = nowMs()
         LogData(if (running) load(db, log.start, minOf(n, maxOf(log.end, log.start))) else null, load(db, n - DAY, n), old.map { it to load(db, it.start, it.end) })
     }
 
@@ -447,7 +449,8 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             if (!l.dishKnown) Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("Må være på for å logge fiber eller en annen linje.", "Must be on to log fibre or another line."), any) { any = it; st.anyNetwork = it }
             Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { focus.clearFocus(); keyboard?.hide(); m.startLog(); setAlways(true) }
             Note(
-                if (l.dishKnown || any) tr("Målingen går hele døgnet, også når appen er lukket. En fartstest kjøres med en gang.", "Measuring runs around the clock, also when the app is closed. A speed test runs right away.")
+                if (!BACKGROUND && (l.dishKnown || any)) tr("Målingen går så lenge appen er framme. Skjermen holdes på, så sett enheten på lader. En fartstest kjøres med en gang.", "Measuring runs as long as the app is on screen. The screen stays on, so keep the device charging. A speed test runs right away.")
+                else if (l.dishKnown || any) tr("Målingen går hele døgnet, også når appen er lukket. En fartstest kjøres med en gang.", "Measuring runs around the clock, also when the app is closed. A speed test runs right away.")
                 else tr("Knappen blir aktiv når appen har funnet antennen, eller når du måler uten Starlink.", "The button becomes active once the app has found the dish, or when you measure without Starlink."),
             )
         }
@@ -471,7 +474,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
                 NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
                 val file = T.fileName(kind, log.name, now, "txt")
                 Action(tr("Lagre på enheten", "Save to device")) { saveText(file, report(log, s)) }
-                Action(tr("Del rapport", "Share report"), primary = false) { c.share(file, "text/plain", report(log, s)) }
+                Action(tr("Del rapport", "Share report"), primary = false) { share(file, "text/plain", report(log, s)) }
                 Action(tr("Lagre bruddlogg til Excel", "Save outage log for Excel"), primary = false) { saveCsv(T.fileName(tr("brudd", "outages"), log.name, now, "csv"), csv(s)) }
                 Note(tr("Du kan hente rapporten når som helst mens loggen går.", "You can get the report at any time while the log is running."))
                 if (!l.demo) {
@@ -525,7 +528,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             val file = T.fileName(kind, "${a.first.name}-${b.first.name}", now, "txt")
             fun text() = demo + T.compare(a, b, by)
             Action(tr("Lagre sammenligningen", "Save comparison")) { saveText(file, text()) }
-            Action(tr("Del sammenligningen", "Share comparison"), primary = false) { c.share(file, "text/plain", text()) }
+            Action(tr("Del sammenligningen", "Share comparison"), primary = false) { share(file, "text/plain", text()) }
         }
 
         d?.old.orEmpty().forEach { (g, x) ->
@@ -536,7 +539,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
                 var ask by remember(g.start) { mutableStateOf(false) }
                 FlowRow {
                     TextButton({ saveText(file, report(g, x)) }) { Text(tr("Lagre", "Save")) }
-                    TextButton({ c.share(file, "text/plain", report(g, x)) }) { Text(tr("Del", "Share")) }
+                    TextButton({ share(file, "text/plain", report(g, x)) }) { Text(tr("Del", "Share")) }
                     TextButton({ saveCsv(T.fileName(tr("brudd", "outages"), g.name, g.end, "csv"), csv(x)) }) { Text("Excel") }
                     if (!l.demo) TextButton({ ask = true }) { Text(tr("Slett", "Delete")) }
                 }
@@ -549,7 +552,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             val file = T.fileName(kind, g.name, now, "txt")
             Note(if (d.day.enough) tr("Bruker det som alt er målt, uten å starte en logg. Målt: ${T.duration(d.day.coveredMs)}.", "Uses what has already been measured, without starting a log. Measured: ${T.duration(d.day.coveredMs)}.") else tr("Kommer når det er målt i minst ti minutter.", "Appears after at least ten minutes of measuring."))
             Action(tr("Lagre på enheten", "Save to device"), enabled = d.day.enough) { saveText(file, report(g, d.day)) }
-            Action(tr("Del rapport", "Share report"), enabled = d.day.enough, primary = false) { c.share(file, "text/plain", report(g, d.day)) }
+            Action(tr("Del rapport", "Share report"), enabled = d.day.enough, primary = false) { share(file, "text/plain", report(g, d.day)) }
         }
         if (!running) card(tr("Slik får du en god logg", "How to get a good log")) {
             Note(tr("1. Logg linja du har i dag først, så har du noe å sammenligne med.", "1. Log the line you have today first, so you have something to compare with."))
@@ -596,7 +599,8 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
             }
         }
         card(tr("Måling", "Measuring")) {
-            Toggle(tr("Mål hele døgnet", "Measure 24/7"), tr("Går videre når appen er lukket og etter omstart. Bruker strøm, så ha enheten på lader.", "Continues when the app is closed and after a restart. Uses power, so keep the device on its charger."), always, setAlways)
+            if (!BACKGROUND) Toggle(tr("Hold skjermen på", "Keep the screen on"), tr("Målingen går bare mens appen er framme. Med skjermen på og enheten på lader kan den gå hele døgnet.", "Measuring runs only while the app is on screen. With the screen on and the device charging, it can run around the clock."), always, setAlways)
+            else Toggle(tr("Mål hele døgnet", "Measure 24/7"), tr("Går videre når appen er lukket og etter omstart. Bruker strøm, så ha enheten på lader.", "Continues when the app is closed and after a restart. Uses power, so keep the device on its charger."), always, setAlways)
             Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Regn med 0,6 til 1,5 GB per døgn.", "Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
             Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("For å sammenligne med linja du har i dag. Slå av igjen når antennen er på plass.", "To compare with the line you have today. Turn it off again once the dish is in place."), any) { any = it; st.anyNetwork = it }
         }
@@ -605,7 +609,7 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
         }
         card("Demo") { Toggle(tr("Vis demotall", "Show demo data"), tr("Oppdiktede målinger i en egen database. De ekte tallene dine røres ikke.", "Made-up measurements in a separate database. Your real figures are not touched."), l.demo) { m.setDemo(it) } }
         card(tr("Personvern", "Privacy")) {
-            Note(tr("Målingene blir på enheten. Appen har ingen konto, ingen sporing og ingen egen server. Den kobler seg bare til antennen, ruteren, 1.1.1.1 og 8.8.8.8, til Cloudflare når farten testes, og til GitHub for å se etter ny versjon. Serienummer og posisjon leses ikke fra antennen.", "Measurements stay on this device. The app has no account, no tracking and no server of its own. It connects only to the dish, the router, 1.1.1.1 and 8.8.8.8, to Cloudflare for speed tests, and to GitHub to check for new versions. The serial number and position are not read from the dish."))
+            Note(tr("Målingene blir på enheten. Appen har ingen konto, ingen sporing og ingen egen server. Den kobler seg bare til antennen, ruteren, 1.1.1.1 og 8.8.8.8, til Cloudflare når farten testes${if (BACKGROUND) ", og til GitHub for å se etter ny versjon" else ""}. Serienummer og posisjon leses ikke fra antennen.", "Measurements stay on this device. The app has no account, no tracking and no server of its own. It connects only to the dish, the router, 1.1.1.1 and 8.8.8.8, to Cloudflare for speed tests${if (BACKGROUND) ", and to GitHub to check for new versions" else ""}. The serial number and position are not read from the dish."))
             Action(tr("Slett alle målinger", "Delete all measurements"), primary = false) { ask = true }
             if (ask) Confirm(tr("Slette alle målinger?", "Delete all measurements?"), tr("Brudd, statistikk, fartstester og ferdige logger på denne enheten blir borte for godt.", "Outages, statistics, speed tests and finished logs on this device will be gone for good."), tr("Slett", "Delete"), { ask = false }) { m.clearAll() }
         }
