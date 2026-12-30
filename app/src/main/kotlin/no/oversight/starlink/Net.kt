@@ -157,13 +157,17 @@ class SpeedTest(net: Network) {
         var last = 0f
         while (System.nanoTime() < until && threads.any { it.isAlive }) {
             Thread.sleep(250)
+            // Raske linjer kan bli bremset av fartstjeneren mot slutten. Da gjelder det som alt er målt.
+            if (error != null) break
             val t = System.nanoTime()
             if (warmAt == start && t - start > 2_000_000_000L) { warmAt = t; warm = bytes.get() } // oppstarten telles ikke
             last = (bytes.get() - warm) * 8f / ((t - warmAt) / 1e9f) / 1e6f
             progress(name, last)
         }
+        val seen = warmAt - start > 0 && last > 0 && System.nanoTime() - warmAt > 1_500_000_000L
+        if (error != null) http.dispatcher.cancelAll()
         threads.forEach { it.join(6000) }
-        error?.let { throw it }
+        error?.let { if (!seen) throw it }
         if (bytes.get() == 0L) throw IOException(tr("ingen data kom fram", "no data got through"))
         return last
     }

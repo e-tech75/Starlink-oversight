@@ -420,9 +420,18 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     /** Faste tester natt, dag og kveld. Kjøres på Starlink, eller på linja brukeren har bedt om å måle. */
     private suspend fun speedLoop(store: Db) {
+        var triedFor = 0L
+        var tries = 0
         while (true) {
             delay(60_000)
-            if (!settings.autoSpeed || _live.value.mode != Mode.OK) continue
+            if (_live.value.mode != Mode.OK) continue
+            // En logg skal ha minst én fartstest. Ble den første avbrutt, prøves det igjen, men høyst tre ganger.
+            val log = settings.testStart
+            if (log > 0 && !speedBusy && store.speeds(log, Long.MAX_VALUE).isEmpty()) {
+                if (triedFor != log) { triedFor = log; tries = 0 }
+                if (tries++ < 3) { speed(store); continue }
+            }
+            if (!settings.autoSpeed) continue
             val now = LocalDateTime.now()
             val slot = SLOTS.lastOrNull { now.hour >= it && now.hour < it + 3 } ?: continue
             val key = "${now.toLocalDate()}-$slot"

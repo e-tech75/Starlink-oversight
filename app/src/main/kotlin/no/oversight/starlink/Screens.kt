@@ -181,8 +181,8 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
     }
 }
 
-private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope.SpeedCard(l: Live, m: Monitor) = card(tr("Fartstest", "Speed test")) {
-    val last by dbState(m, l.rev, l.demo, null as Speed?) { it.speeds(0, Long.MAX_VALUE).firstOrNull() }
+private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope.SpeedCard(l: Live, m: Monitor, since: Long = 0) = card(tr("Fartstest", "Speed test")) {
+    val last by dbState(m, l.rev, l.demo to since, null as Speed?) { it.speeds(since, Long.MAX_VALUE).firstOrNull() }
     if (l.speedPhase != null) {
         Tile(l.speedPhase, T.num(l.speedNow, "Mbit/s"))
         LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -466,6 +466,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
                 if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (st.testHours * 3_600_000L) }, Modifier.fillMaxWidth())
                 if (now - log.start > 15 * 60_000 && s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
             }
+            SpeedCard(l, m, log.start)
             card(tr("Rapport", "Report")) {
                 if (!l.demo) NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
                 NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
