@@ -116,7 +116,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                 Mode.OK -> Dial(
                     l.ping?.roundToInt()?.toString() ?: "...", "ms ping",
                     when (grade) { Grade.GOOD -> tr("Linja er god", "The line is good"); Grade.OK -> tr("Linja er litt treg", "The line is a bit slow"); Grade.BAD -> tr("Linja er treg", "The line is slow"); Grade.NONE -> tr("Linja er oppe", "The line is up") },
-                    sum?.takeIf { it.enough }?.let { "${T.uptime(it.uptimePct)} ${tr("oppetid siste døgn", "uptime, last 24 h")}" } ?: "Jitter ${T.num(l.jitter, "ms")}",
+                    sum?.takeIf { it.enough }?.let { "${T.uptime(it.uptimePct)} ${tr("oppetid\nsiste døgn", "uptime\nlast 24 h")}" } ?: "Jitter ${T.num(l.jitter, "ms")}",
                     (l.ping ?: 0f) / 100f, grade, l.pings.size,
                 )
                 Mode.DOWN -> {
