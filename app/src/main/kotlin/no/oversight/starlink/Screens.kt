@@ -39,6 +39,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,11 +50,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.Cause
@@ -436,10 +439,10 @@ fun StatsScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
 private class LogData(val now: Summary?, val points: List<Pt>, val step: Long, val day: Summary, val old: List<Pair<LineLog, Summary>>)
 
-/** Navn, valg og start står samlet, og rapporten hentes ut samme sted. Med [board] vises loggen som går på ett bilde i den høyden. */
+/** Navn, valg og start står samlet, og rapporten hentes ut samme sted. Med [board] vises loggen som går på ett bilde i den høyden, krympet med [shrink]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, bar: @Composable () -> Unit = {}) {
+fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, shrink: Float = 1f, bar: @Composable () -> Unit = {}) {
     val st = m.settings
     val c = LocalContext.current
     var name by remember(l.rev) { mutableStateOf(st.name) }
@@ -506,8 +509,9 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, bar: @
             if (!l.dishKnown) Fact(tr("Mål også uten Starlink", "Measure without Starlink too"), if (st.anyNetwork) tr("på", "on") else tr("av", "off"))
         }
         if (running && s != null && board != null) item(span = StaggeredGridItemSpan.FullLine) {
-            LogBoard(
-                board, l, log, testing, period, if (l.demo) null else (now - log.start).toFloat() / (hours * 3_600_000L), s, d.points, d.step, { short.at(it) }, top,
+            val real = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(real.density * shrink, real.fontScale)) { LogBoard(
+                board / shrink, l, log, testing, period, if (l.demo) null else (now - log.start).toFloat() / (hours * 3_600_000L), s, d.points, d.step, { short.at(it) }, top,
                 bar, { m.speedTest() }, options.takeIf { !l.demo },
             ) {
                 val file = T.fileName(kind, log.name, now, "txt")
@@ -522,7 +526,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, bar: @
                 }
                 Column(Modifier.weight(1f)) { if (old.isNotEmpty()) Note(tr("Ferdige logger og sammenligning ligger lenger ned.", "Finished logs and comparison are further down.")) }
                 if (!l.demo) EndLog(m)
-            }
+            } }
         }
         if (running && s != null && board == null) {
             val v = s.verdict(log.obstructedPct)

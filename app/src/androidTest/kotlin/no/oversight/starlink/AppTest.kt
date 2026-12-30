@@ -222,7 +222,11 @@ class AppTest {
         assertEquals("Tastaturet ligger over knappene", false, ime)
         // På liggende nettbrett skal hele loggen få plass på ett bilde, og bli stående også mens det skrives.
         if (rule.activity.resources.configuration.screenWidthDp >= 1000) {
-            for (t in listOf("Tester: Fiber", "Fart ned", "Brudd på linja", "Pakketap", "Sikt hindret", "Film i 4K", "Ping siden start (ms)", "Lagre på enheten", "Brudd til Excel", "Avslutt loggen")) rule.onNodeWithText(t).assertIsDisplayed()
+            for (t in listOf("Tester: Fiber", "Fart ned", "Brudd på linja", "Pakketap", "Sikt hindret", "Film i 4K", "Ping siden start (ms)", "Lagre på enheten", "Brudd til Excel", "Avslutt loggen")) {
+                rule.onNodeWithText(t).assertIsDisplayed()
+                val n = rule.onNodeWithText(t).fetchSemanticsNode()
+                assertTrue("$t er kuttet: ${n.boundsInRoot} ${n.size}", n.boundsInRoot.height >= n.size.height - 2 && n.boundsInRoot.width >= n.size.width - 2)
+            }
             val by = hasSetTextAction() and hasText("Utarbeidet av")
             rule.onNode(by).performClick(); rule.onNode(by).performTextInput("Prøve")
             until("navnet på den som lager rapporten") { monitor.settings.by == "Prøve" }

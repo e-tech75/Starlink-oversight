@@ -222,7 +222,10 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
             // Tastaturet er ikke med i regnestykket, ellers ville oppsettet byttet mens du skriver.
             val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
             val room = (maxHeight - bars.calculateTopPadding() - bars.calculateBottomPadding() - 22.dp).coerceAtMost(900.dp)
-            val board = room.takeIf { tab == Tab.LOG && (live.demo || m.settings.testStart > 0) && maxWidth >= 1000.dp && it >= 670.dp && LocalDensity.current.fontScale <= 1.1f }
+            // Større skrift trenger mer høyde. Mangler det litt, krympes bildet så alt likevel får plass.
+            val need = 690.dp * (1 + 0.6f * (LocalDensity.current.fontScale - 1).coerceAtLeast(0f))
+            val shrink = (room / need).coerceAtMost(1f)
+            val board = room.takeIf { tab == Tab.LOG && (live.demo || m.settings.testStart > 0) && maxWidth >= 1000.dp && shrink >= 0.75f }
             val top = safe.calculateTopPadding() + if (board == null) 60.dp else 4.dp
             val bar: @Composable () -> Unit = {
                 if (live.demo) Pill(tr("Demotall", "Demo data")) else if (live.service) Pill(tr("Hele døgnet", "24/7"))
@@ -243,7 +246,7 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
                         Tab.OUTAGES -> OutageScreen(live, m, pad)
                         Tab.DISH -> DishScreen(live, m, pad)
                         Tab.STATS -> StatsScreen(live, m, pad)
-                        Tab.LOG -> LogScreen(live, m, pad, board, bar)
+                        Tab.LOG -> LogScreen(live, m, pad, board, shrink, bar)
                         Tab.SETTINGS -> SettingsScreen(live, m, pad, setLook, setEnglish)
                     }
                 }
