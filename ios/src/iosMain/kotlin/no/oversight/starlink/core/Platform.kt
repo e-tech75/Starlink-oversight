@@ -26,12 +26,13 @@ val localZone: Zone get() = NSTimeZone.localTimeZone
 fun nowMs() = (NSDate().timeIntervalSince1970 * 1000).toLong()
 fun nanos() = clock_gettime_nsec_np(CLOCK_MONOTONIC.toUInt()).toLong()
 
-private fun locale() = NSLocale(if (Lang.english) "en_GB" else "nb_NO")
+// Kan ikke hete locale(): formattererne har en egen funksjon med det navnet, og den ville blitt valgt.
+private fun chosen() = NSLocale(if (Lang.english) "en_GB" else "nb_NO")
 private fun date(t: Long) = NSDate.dateWithTimeIntervalSince1970(t / 1000.0)
 
 /** Tidspunkt etter et mønster som «d. MMM HH:mm», med månedsnavn på valgt språk. */
 fun timeText(t: Long, pattern: String, zone: Zone = localZone): String = NSDateFormatter().run {
-    locale = locale()
+    locale = chosen()
     timeZone = zone
     dateFormat = pattern
     stringFromDate(date(t))
@@ -39,7 +40,7 @@ fun timeText(t: Long, pattern: String, zone: Zone = localZone): String = NSDateF
 
 /** Desimaltall med skilletegnet i valgt språk. */
 fun decimals(v: Double, n: Int): String = NSNumberFormatter().run {
-    locale = locale()
+    locale = chosen()
     numberStyle = NSNumberFormatterDecimalStyle
     usesGroupingSeparator = false
     roundingMode = NSNumberFormatterRoundHalfUp

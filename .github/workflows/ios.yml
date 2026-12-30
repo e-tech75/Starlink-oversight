@@ -39,6 +39,7 @@ jobs:
         if: matrix.size == 'telefon'
         run: gradle -Pios :ios:iosSimulatorArm64Test
       - name: Kjør appen
+        if: ${{ !cancelled() }}
         run: .github/scripts/simulator.sh ${{ matrix.size }} "${{ matrix.device }}"
 
   enhet:

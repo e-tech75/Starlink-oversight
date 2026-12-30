@@ -32,3 +32,5 @@ kotlin {
         iosTest.dependencies { implementation(kotlin("test")) }
     }
 }
+
+tasks.withType<AbstractTestTask>().configureEach { testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
