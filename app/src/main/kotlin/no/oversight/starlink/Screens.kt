@@ -9,10 +9,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +33,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -51,6 +54,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.DishReason
@@ -430,12 +434,12 @@ fun StatsScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
 // ---------- Logg ----------
 
-private class LogData(val now: Summary?, val day: Summary, val old: List<Pair<LineLog, Summary>>)
+private class LogData(val now: Summary?, val points: List<Pt>, val step: Long, val day: Summary, val old: List<Pair<LineLog, Summary>>)
 
-/** Navn, valg og start står samlet, og rapporten hentes ut samme sted. */
+/** Navn, valg og start står samlet, og rapporten hentes ut samme sted. Med [board] vises loggen som går på ett bilde i den høyden. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
+fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, bar: @Composable () -> Unit = {}) {
     val st = m.settings
     val c = LocalContext.current
     var name by remember(l.rev) { mutableStateOf(st.name) }
@@ -455,9 +459,12 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
     val running = l.demo || st.testStart > 0
     val log = if (l.demo) LineLog("Starlink", now - 3 * DAY, now, l.dish?.obstructedPct, "demo") else m.current(l, now)
     val old = remember(l.rev, l.demo) { if (l.demo) listOf(LineLog("Fiber", now - 7 * DAY, now - 4 * DAY)) else st.logs }
-    val data by dbState(m, l.rev, Triple(running, old, l.demo), null as LogData?) { db ->
+    val data by dbState(m, l.rev, listOf(running, old, l.demo, board != null), null as LogData?) { db ->
         val n = System.currentTimeMillis()
-        LogData(if (running) load(db, log.start, minOf(n, maxOf(log.end, log.start))) else null, load(db, n - DAY, n), old.map { it to load(db, it.start, it.end) })
+        val to = minOf(n, maxOf(log.end, log.start))
+        val step = maxOf((to - log.start) / 240, 60_000L)
+        val points = if (running && board != null) db.minutes(log.start, to).groupBy { it.t / step }.map { (k, v) -> Pt(k * step, Summary.median(v.mapNotNull { it.ping })) }.sortedBy { it.t } else emptyList()
+        LogData(if (running) load(db, log.start, to) else null, points, step, load(db, n - DAY, n), old.map { it to load(db, it.start, it.end) })
     }
 
     // Når skjermen bytter innhold, gir Android fokus til første felt og åpner tastaturet over knappene.
@@ -479,8 +486,8 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
             Note(tr("Gi loggen navn etter linja du måler, for eksempel Fiber eller Starlink. Rapporten får samme navn, og hentes ut her.", "Name the log after the line you are measuring, for example Fibre or Starlink. The report gets the same name, and you get it from here."))
             NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
             NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
-            LineChoice(line, l, setLine)
-            LogChoices(hours, 0, auto, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
+            LineChoice(line, l, false, setLine)
+            LogChoices(hours, 0, auto, false, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
             if (!l.dishKnown) Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("Må være på for å logge fiber eller en annen linje.", "Must be on to log fibre or another line."), any) { any = it; st.anyNetwork = it }
             Action(tr("Start logging", "Start logging"), enabled = l.dishKnown || any) { focus.clearFocus(); keyboard?.hide(); m.startLog(); setAlways(true) }
             Note(
@@ -490,27 +497,49 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
         }
 
         val s = d?.now
-        if (running && s != null) {
+        val period = tr("Logger siden", "Logging since") + " ${short.at(log.start)}. " + tr("Ferdig", "Finishes") + " ${short.at(if (l.demo) now else log.start + hours * 3_600_000L)}."
+        val testing = tr("Tester", "Testing") + ": " + (if (l.demo) log.kind else line).label
+        val options: @Composable ColumnScope.() -> Unit = {
+            if (board == null) Note(tr("Gjelder loggen som går. Du kan endre dem underveis uten å starte på nytt.", "For the log that is running. You can change them along the way without starting over."))
+            LineChoice(line, l, board != null, setLine)
+            LogChoices(hours, now - log.start, auto, board != null, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
+            if (!l.dishKnown) Fact(tr("Mål også uten Starlink", "Measure without Starlink too"), if (st.anyNetwork) tr("på", "on") else tr("av", "off"))
+        }
+        if (running && s != null && board != null) item(span = StaggeredGridItemSpan.FullLine) {
+            LogBoard(
+                board, l, log, testing, period, if (l.demo) null else (now - log.start).toFloat() / (hours * 3_600_000L), s, d.points, d.step, { short.at(it) }, top,
+                bar, { m.speedTest() }, options.takeIf { !l.demo },
+            ) {
+                val file = T.fileName(kind, log.name, now, "txt")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!l.demo) NameField(tr("Navn", "Name"), name, m.defaultName(l), Modifier.weight(1.4f)) { name = it; st.name = it }
+                    NameField(tr("Utarbeidet av", "Prepared by"), by, modifier = Modifier.weight(1f)) { by = it; st.by = it }
+                }
+                Action(tr("Lagre på enheten", "Save to device")) { saveText(file, report(log, s)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Half(tr("Del rapport", "Share report")) { c.share(file, "text/plain", report(log, s)) }
+                    Half(tr("Brudd til Excel", "Outages to Excel")) { saveCsv(T.fileName(tr("brudd", "outages"), log.name, now, "csv"), csv(s)) }
+                }
+                Column(Modifier.weight(1f)) { if (old.isNotEmpty()) Note(tr("Ferdige logger og sammenligning ligger lenger ned.", "Finished logs and comparison are further down.")) }
+                if (!l.demo) EndLog(m)
+            }
+        }
+        if (running && s != null && board == null) {
             val v = s.verdict(log.obstructedPct)
             card(null, full = true) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     GradeIcon(v, 40)
                     Column(Modifier.focusRequester(top).focusable()) {
                         Text("${log.name}: ${v.label.mid()}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Text(tr("Tester", "Testing") + ": " + (if (l.demo) log.kind else line).label, color = LocalTokens.current.series, fontWeight = FontWeight.SemiBold)
-                        Note(tr("Logger siden", "Logging since") + " ${short.at(log.start)}. " + tr("Ferdig", "Finishes") + " ${short.at(if (l.demo) now else log.start + hours * 3_600_000L)}.")
+                        Text(testing, color = LocalTokens.current.series, fontWeight = FontWeight.SemiBold)
+                        Note(period)
                     }
                 }
                 if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (hours * 3_600_000L) }, Modifier.fillMaxWidth())
                 if (now - log.start > 15 * 60_000 && s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
             }
             SpeedCard(l, m, log.start)
-            if (!l.demo) card(tr("Valg for loggen", "Log options")) {
-                Note(tr("Gjelder loggen som går. Du kan endre dem underveis uten å starte på nytt.", "For the log that is running. You can change them along the way without starting over."))
-                LineChoice(line, l, setLine)
-                LogChoices(hours, now - log.start, auto, { hours = it; st.testHours = it }) { auto = it; st.autoSpeed = it }
-                if (!l.dishKnown) Fact(tr("Mål også uten Starlink", "Measure without Starlink too"), if (st.anyNetwork) tr("på", "on") else tr("av", "off"))
-            }
+            if (!l.demo) card(tr("Valg for loggen", "Log options"), body = options)
             card(tr("Rapport", "Report")) {
                 if (!l.demo) NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
                 NameField(tr("Utarbeidet av (valgfritt)", "Prepared by (optional)"), by) { by = it; st.by = it }
@@ -519,11 +548,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
                 Action(tr("Del rapport", "Share report"), primary = false) { c.share(file, "text/plain", report(log, s)) }
                 Action(tr("Lagre bruddlogg til Excel", "Save outage log for Excel"), primary = false) { saveCsv(T.fileName(tr("brudd", "outages"), log.name, now, "csv"), csv(s)) }
                 Note(tr("Du kan hente rapporten når som helst mens loggen går.", "You can get the report at any time while the log is running."))
-                if (!l.demo) {
-                    var ask by remember { mutableStateOf(false) }
-                    Action(tr("Avslutt loggen", "End the log"), primary = false) { ask = true }
-                    if (ask) Confirm(tr("Avslutte loggen?", "End the log?"), tr("Loggen legges under Ferdige logger. Der kan du fortsatt hente rapporten.", "The log moves to Finished logs. You can still get the report there."), tr("Avslutt", "End"), { ask = false }) { m.stopLog() }
-                }
+                if (!l.demo) EndLog(m)
             }
             card(tr("Målt mot grensene", "Measured against the limits")) {
                 Fact(tr("Oppetid", "Uptime"), T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
@@ -606,16 +631,27 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues) {
 }
 
 @Composable
-private fun NameField(label: String, value: String, hint: String = "", change: (String) -> Unit) =
-    OutlinedTextField(value, { change(it.take(60)) }, Modifier.fillMaxWidth(), label = { Text(label) }, placeholder = if (hint.isEmpty()) null else ({ Text(hint) }), singleLine = true)
+private fun NameField(label: String, value: String, hint: String = "", modifier: Modifier = Modifier.fillMaxWidth(), change: (String) -> Unit) =
+    OutlinedTextField(value, { change(it.take(60)) }, modifier, label = { Text(label, maxLines = 1) }, placeholder = if (hint.isEmpty()) null else ({ Text(hint) }), singleLine = true)
+
+@Composable
+private fun RowScope.Half(text: String, click: () -> Unit) =
+    OutlinedButton(click, Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) { Text(text, maxLines = 1) }
+
+@Composable
+private fun EndLog(m: Monitor) {
+    var ask by remember { mutableStateOf(false) }
+    Action(tr("Avslutt loggen", "End the log"), primary = false) { ask = true }
+    if (ask) Confirm(tr("Avslutte loggen?", "End the log?"), tr("Loggen legges under Ferdige logger. Der kan du fortsatt hente rapporten.", "The log moves to Finished logs. You can still get the report there."), tr("Avslutt", "End"), { ask = false }) { m.stopLog() }
+}
 
 // ---------- Innstillinger ----------
 
 /** Hva loggen måler, med beskjed når det ikke stemmer med det appen ser på nettet. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LineChoice(line: LineKind, l: Live, set: (LineKind) -> Unit) {
-    Text(tr("Hva tester du?", "What are you testing?"), fontWeight = FontWeight.Medium)
+private fun LineChoice(line: LineKind, l: Live, small: Boolean, set: (LineKind) -> Unit) {
+    if (!small) Text(tr("Hva tester du?", "What are you testing?"), fontWeight = FontWeight.Medium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { LineKind.entries.forEach { k -> FilterChip(line == k, { set(k) }, { Text(k.label) }) } }
     if (line != LineKind.STARLINK && l.dishFresh) Note(tr("Starlink-antennen svarer på dette nettet. Sjekk at enheten er på riktig Wi-Fi.", "The Starlink dish is answering on this network. Check that the device is on the right Wi-Fi."))
     if (line == LineKind.STARLINK && l.dishMissing) Note(tr("Ingen Starlink-antenne svarer på dette nettet. Sjekk at enheten er på riktig Wi-Fi.", "No Starlink dish is answering on this network. Check that the device is on the right Wi-Fi."))
@@ -624,13 +660,13 @@ private fun LineChoice(line: LineKind, l: Live, set: (LineKind) -> Unit) {
 /** Varighet og faste fartstester. Varigheter som loggen alt har passert med [elapsed], kan ikke velges. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LogChoices(hours: Int, elapsed: Long, auto: Boolean, setHours: (Int) -> Unit, setAuto: (Boolean) -> Unit) {
+private fun LogChoices(hours: Int, elapsed: Long, auto: Boolean, small: Boolean, setHours: (Int) -> Unit, setAuto: (Boolean) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(24 to tr("1 døgn", "1 day"), 72 to tr("3 døgn", "3 days"), 168 to tr("7 døgn", "7 days")).forEach { (h, n) ->
             FilterChip(hours == h, { setHours(h) }, { Text(n) }, enabled = elapsed < h * 3_600_000L)
         }
     }
-    Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn på Starlink, og mer på rask fiber.", "Three tests a day. Expect 0.6 to 1.5 GB per day on Starlink, and more on fast fibre."), auto, setAuto)
+    Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), if (small) tr("Tre i døgnet. Mye data på rask fiber.", "Three a day. Heavy data use on fast fibre.") else tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn på Starlink, og mer på rask fiber.", "Three tests a day. Expect 0.6 to 1.5 GB per day on Starlink, and more on fast fibre."), auto, setAuto)
 }
 
 @Composable

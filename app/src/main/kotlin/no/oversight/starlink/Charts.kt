@@ -51,7 +51,7 @@ private fun niceStep(max: Float): Float {
 
 /** Linje over tid. Hull i målingen tegnes som hull. Dra fingeren over for å lese av. */
 @Composable
-fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, time: (Long) -> String, limit: Pair<String, Float>? = null, modifier: Modifier = Modifier) {
+fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, time: (Long) -> String, limit: Pair<String, Float>? = null, modifier: Modifier = Modifier, fill: Boolean = false) {
     val c = LocalTokens.current
     val tm = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelSmall.copy(color = c.ink2)
@@ -76,7 +76,7 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
             style = MaterialTheme.typography.labelMedium, color = if (picked == null) c.ink2 else c.ink,
         )
         Canvas(
-            Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = label }
+            (if (fill) Modifier.weight(1f) else Modifier.height(170.dp)).fillMaxWidth().semantics { contentDescription = label }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val left = 34.dp.toPx()

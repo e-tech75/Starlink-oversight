@@ -12,6 +12,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.isSelectable
@@ -206,7 +208,7 @@ class AppTest {
         rule.waitUntilAtLeastOneExists(hasText("Valg for loggen"), 10_000)
         // Fartstesten skal synes der loggen startes: mens den går, eller med svaret når emulatoren er treg.
         signal("Fartstest vises: ${monitor.live.value.speedPhase} ${monitor.live.value.speedError}")
-        rule.waitUntilAtLeastOneExists(hasText("Laster ned") or hasText("Laster opp") or hasText("Ned") or hasText("Testen ble ikke fullført", substring = true), 20_000)
+        rule.waitUntilAtLeastOneExists(hasText("Laster ned") or hasText("Laster opp") or hasText("Ned") or hasText("sist målt", substring = true) or hasText("Testen ble ikke fullført", substring = true), 20_000)
         rule.onNodeWithText("Tester: Fiber").assertExists()
         shot("logg-gaar")
         rule.onNodeWithText("Valg for loggen").performScrollTo(); shot("logg-valg")
@@ -218,6 +220,22 @@ class AppTest {
         assertEquals("Loggen skal gå videre når varigheten endres", start, monitor.settings.testStart)
         val ime = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime())
         assertEquals("Tastaturet ligger over knappene", false, ime)
+        // På liggende nettbrett skal hele loggen få plass på ett bilde, og bli stående også mens det skrives.
+        if (rule.activity.resources.configuration.screenWidthDp >= 1000) {
+            for (t in listOf("Tester: Fiber", "Fart ned", "Brudd på linja", "Pakketap", "Sikt hindret", "Film i 4K", "Ping siden start (ms)", "Lagre på enheten", "Brudd til Excel", "Avslutt loggen")) rule.onNodeWithText(t).assertIsDisplayed()
+            val by = hasSetTextAction() and hasText("Utarbeidet av")
+            rule.onNode(by).performClick(); rule.onNode(by).performTextInput("Prøve")
+            until("navnet på den som lager rapporten") { monitor.settings.by == "Prøve" }
+            Thread.sleep(2500); shot("logg-skriv")
+            rule.onNode(by).assertIsFocused()
+            val seen = rule.onNode(by).fetchSemanticsNode()
+            val insets = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)!!
+            assertTrue("Tastaturet kom ikke, så testen sier ingenting", insets.isVisible(WindowInsetsCompat.Type.ime()))
+            assertTrue("Feltet ligger bak tastaturet: ${seen.boundsInRoot} ${seen.size}", seen.boundsInRoot.height >= seen.size.height - 2 &&
+                seen.boundsInWindow.bottom <= rule.activity.window.decorView.height - insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+            rule.runOnUiThread { rule.activity.window.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView).hide(WindowInsetsCompat.Type.ime()) } }
+            Thread.sleep(1500); shot("logg-samlet")
+        }
         // Menyen på telefon flyter over nederste kant, så knappen trykkes direkte og ikke på et punkt på skjermen.
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lagre på enheten"))
         rule.onAllNodes(hasText("Lagre på enheten")).onFirst().performSemanticsAction(SemanticsActions.OnClick)
