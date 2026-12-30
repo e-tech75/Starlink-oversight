@@ -3,7 +3,7 @@
 set -u
 size=$1
 rm -f /tmp/dish-down
-if [ "$size" = nettbrett ]; then adb shell wm size 2560x1600; adb shell wm density 320; adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton; adb shell settings put system font_scale 1.2; fi # samme oppsett som nettbrettet appen brukes på
+if [ "$size" = nettbrett ]; then adb shell wm size 1920x1200; adb shell wm density 240; adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton; adb shell settings put system font_scale 1.2; fi # som en Galaxy Tab A9+ med stor skrift
 adb shell settings put global window_animation_scale 0
 adb logcat -c
 targets="1.1.1.1 8.8.8.8"
