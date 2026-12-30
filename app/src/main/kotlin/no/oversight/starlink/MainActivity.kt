@@ -200,7 +200,9 @@ private fun NavItem(tab: Tab, on: Boolean, modifier: Modifier, click: () -> Unit
         Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally,
     ) {
         Icon(tab.icon, null, Modifier.size(22.dp), tint = col)
-        Text(tab.title, color = col, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        // Menyen har fast bredde, så det lengste navnet må få plass også med stor skrift.
+        val size = MaterialTheme.typography.labelSmall.fontSize / (LocalDensity.current.fontScale / 1.05f).coerceAtLeast(1f)
+        Text(tab.title, color = col, style = MaterialTheme.typography.labelSmall, fontSize = size, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -267,7 +269,7 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
                     .width(88.dp).floatingGlass(RoundedCornerShape(32.dp)).verticalScroll(rememberScrollState()).padding(6.dp),
                 Arrangement.spacedBy(6.dp),
             ) { Tab.entries.forEach { NavItem(it, it == tab, Modifier.fillMaxWidth()) { idx = it.ordinal } } }
-            else Row(
+            else if (!typing) Row( // ligger ellers over feltet og knappene rett over tastaturet
                 Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = safe.calculateBottomPadding() + 10.dp)
                     .fillMaxWidth().floatingGlass(RoundedCornerShape(32.dp)).padding(6.dp),
             ) { Tab.entries.filter { it != Tab.SETTINGS }.forEach { NavItem(it, it == tab, Modifier.weight(1f)) { idx = it.ordinal } } }

@@ -201,6 +201,7 @@ class AppTest {
         until("antennen") { monitor.live.value.let { it.dishFresh && it.mode == Mode.OK } }
         open("Logg"); shot("logg-ny")
         rule.onNodeWithText("Navn på logg og rapport").performTextInput("Fiberprøve")
+        Thread.sleep(1500); shot("logg-navn")
         rule.onNodeWithText("Fiber").performScrollTo().performClick()
         until("valget fiber") { monitor.settings.line == LineKind.FIBER }
         rule.onNodeWithText("Start logging").performScrollTo().performClick()
