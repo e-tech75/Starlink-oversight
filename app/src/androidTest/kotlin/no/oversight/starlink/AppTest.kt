@@ -140,6 +140,9 @@ class AppTest {
         open("Nå")
         until("demo") { monitor.live.value.let { it.demo && it.pings.size > 6 } }
         shot("lys-naa")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Himmelen over antennen"))
+        rule.waitUntilAtLeastOneExists(hasText("Hindret, mest mot nordvest"), 10_000)
+        shot("lys-kuppel")
         rule.activityRule.scenario.recreate()
         shot("lys-omstart")
         assertEquals(Look.DAY, monitor.settings.look)
@@ -176,6 +179,19 @@ class AppTest {
         openSettings("Settings")
         rule.onNodeWithText("NO  Norsk").performScrollTo().performClick()
         rule.waitUntilAtLeastOneExists(hasText("Mål hele døgnet"), 5_000)
+        rule.runOnUiThread { monitor.setDemo(false) }
+    }
+
+    @Test fun g_himmelkuppelen() {
+        rule.runOnUiThread { monitor.setDemo(true) }
+        open("Nå")
+        until("kartet") { monitor.live.value.let { it.demo && it.map != null } }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Himmelen over antennen"))
+        rule.onNode(hasContentDescription("Himmelen over antennen", substring = true)).assertIsDisplayed()
+        shot("kuppel")
+        open("Antenne")
+        rule.waitUntilAtLeastOneExists(hasContentDescription("Himmelen over antennen", substring = true), 10_000)
+        shot("kuppel-antenne")
         rule.runOnUiThread { monitor.setDemo(false) }
     }
 

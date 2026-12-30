@@ -50,16 +50,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.DishReason
+import no.oversight.starlink.core.DishStatus
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.Limits
 import no.oversight.starlink.core.LineKind
 import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Minute
+import no.oversight.starlink.core.ObstructionMap
 import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.Summary
 import no.oversight.starlink.core.alignment
+import no.oversight.starlink.core.blockedToward
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -135,6 +138,19 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                     if (!l.demo && (l.mode == Mode.NO_LAN || l.dishMissing)) Action(tr("Prøv appen med demotall", "Try the app with demo data"), primary = false) { m.setDemo(true) }
                 }
             }
+        }
+
+        val sky = l.map
+        val dish = l.dish
+        if (sky != null && dish != null) card(tr("Himmelen over antennen", "The sky above the dish")) {
+            SkyDome(sky, dish, l.dishFresh)
+            val side = remember(sky, Lang.english) { sky.blockedToward() }
+            Fact(
+                if (side == null) tr("Hindret", "Obstructed") else tr("Hindret, mest mot $side", "Obstructed, mostly to the $side"),
+                T.num(dish.obstructedPct, "%", 1), Limits.obstruction(dish.obstructedPct),
+            )
+            if (dish.obstructionValidS < 12 * 3600) Note(tr("Kuppelen fylles ut mens antennen kartlegger himmelen. Vent til minst tolv timer før du konkluderer.", "The dome fills in while the dish maps the sky. Wait at least twelve hours before you conclude."))
+            DomeNote(sky, dish)
         }
 
         card(tr("Veien ut", "The way out")) {
@@ -271,6 +287,9 @@ fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) {
             val h = d.obstructionValidS / 3600
             if (h < 12) Note(T.duration((d.obstructionValidS * 1000).toLong()).let { t -> tr("Kartet er ikke ferdig: antennen har målt i $t. Vent til minst tolv timer før du konkluderer.", "The map is not finished: the dish has measured for $t. Wait at least twelve hours before drawing conclusions.") })
             l.map?.let {
+                SkyDome(it, d, l.dishFresh)
+                DomeNote(it, d)
+                Text(tr("Kartet sett rett ovenfra", "The map seen from straight above"), fontWeight = FontWeight.Medium)
                 SkyMap(it)
                 Note(tr("Blått er fri sikt, rødt er hindret, tomt er ikke målt.", "Blue is clear, red is obstructed, blank is not measured.") + if (it.northUp) "" else tr(" Antennen oppgir ikke hvor nord er i dette kartet.", " The dish does not say where north is on this map."))
             } ?: Note(tr("Kartet er ikke hentet ennå.", "The map has not been fetched yet."))
@@ -604,6 +623,12 @@ private fun LogChoices(hours: Int, elapsed: Long, auto: Boolean, setHours: (Int)
     }
     Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Tre tester i døgnet. Regn med 0,6 til 1,5 GB per døgn på Starlink, og mer på rask fiber.", "Three tests a day. Expect 0.6 to 1.5 GB per day on Starlink, and more on fast fibre."), auto, setAuto)
 }
+
+@Composable
+private fun DomeNote(sky: ObstructionMap, dish: DishStatus) = Note(
+    tr("Dra for å snu. Blått er fri sikt, rødt er hindret, og strålen viser dit antennen peker.", "Drag to turn. Blue is clear, red is obstructed, and the beam shows where the dish points.") +
+        if (sky.northUp && dish.alignment()?.good == false) tr(" Den stiplede ringen viser dit den bør peke.", " The dashed ring shows where it should point.") else "",
+)
 
 @Composable
 private fun Toggle(title: String, text: String, on: Boolean, change: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
