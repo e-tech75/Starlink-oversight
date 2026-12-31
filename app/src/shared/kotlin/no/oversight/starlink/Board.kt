@@ -23,14 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Limits
 import no.oversight.starlink.core.LineLog
@@ -99,7 +96,7 @@ private fun ColumnScope.Results(l: Live, log: LineLog, s: Summary, points: List<
         Number(tr("Fart ned", "Download"), T.num(s.medianDown, "Mbit/s"), if (n == 0) tr("ingen test ennå", "no test yet") else if (n == 1) tr("median, 1 test", "median, 1 test") else tr("median, $n tester", "median, $n tests"))
         Number(tr("Fart opp", "Upload"), T.num(s.medianUp, "Mbit/s"), last?.let { tr("sist målt", "last measured") + " ${time(it.t)}" } ?: tr("ingen test ennå", "no test yet"))
         Number(tr("Oppetid", "Uptime"), T.uptime(s.uptimePct), tr("bra fra 99,5 %", "good from 99.5%"), Limits.uptime(s.uptimePct))
-        val home = tr("hjemme: ${s.homeOutages.size}, teller ikke", "at home: ${s.homeOutages.size}, not counted")
+        val home = if (s.homeOutages.isEmpty()) "" else tr("pluss ${s.homeOutages.size} hjemme", "plus ${s.homeOutages.size} at home")
         Number(
             tr("Brudd på linja", "Line outages"), if (s.outages.isEmpty()) tr("ingen", "none") else "${s.outages.size}",
             s.outages.maxByOrNull { it.durationMs }?.let { tr("i alt ${T.duration(s.downtimeMs)}", "total ${T.duration(s.downtimeMs)}") + "\n" + tr("lengste ${T.duration(it.durationMs)}", "longest ${T.duration(it.durationMs)}") + "\n$home" } ?: home,
@@ -144,7 +141,7 @@ private fun Modifier.pane() = background(LocalTokens.current.series.copy(alpha =
 @Composable
 private fun Tiles(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) { content() }
 
-/** Ett tall med navn over og forklaring under. Enheten er mindre enn tallet. */
+/** Ett tall med navn over og forklaring under. */
 @Composable
 private fun RowScope.Number(name: String, value: String, sub: String, grade: Grade? = null) = Column(Modifier.weight(1f).fillMaxHeight().pane().padding(horizontal = 14.dp, vertical = 9.dp)) {
     val ink2 = LocalTokens.current.ink2
@@ -152,8 +149,6 @@ private fun RowScope.Number(name: String, value: String, sub: String, grade: Gra
         Text(name, Modifier.weight(1f), color = ink2, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         if (grade != null) GradeIcon(grade, 18)
     }
-    val unit = if (value.first().isDigit() && value.count { it == ' ' } == 1) value.indexOf(' ') else value.length
-    val text = buildAnnotatedString { append(value); addStyle(SpanStyle(fontSize = 0.68.em), unit, value.length) }
-    Text(text, style = if (value.length > 11) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(withUnit(value), style = if (value.length > 11) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(sub, color = ink2, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
 }

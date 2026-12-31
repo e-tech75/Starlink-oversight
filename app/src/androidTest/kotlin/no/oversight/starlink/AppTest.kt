@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.assertIsFocused
@@ -292,6 +293,11 @@ class AppTest {
         until("linja i døgnvarselet") { notes.activeNotifications.any { it.notification.extras.getCharSequence("android.text")?.startsWith("Måler Starlink. Ping") == true } }
         until("fartstesten") { monitor.live.value.speedPhase == null }
         signal("Fartstest: ${monitor.db.speeds(0, Long.MAX_VALUE).firstOrNull()} ${monitor.live.value.speedError}")
+        // Merket øverst sier at loggen går, og åpner den.
+        open("Nå"); shot("logg-merke")
+        rule.onNode(hasText("Logger", substring = true) and hasClickAction()).performClick()
+        rule.waitUntilAtLeastOneExists(hasText("Tester: Fiber"), 10_000)
+        rule.onNode(hasText("Logger", substring = true) and hasClickAction()).assertDoesNotExist()
         rule.runOnUiThread { monitor.stopLog() }
         val log = monitor.settings.logs.single()
         assertEquals("Fiberprøve", log.name)

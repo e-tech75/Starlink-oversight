@@ -79,8 +79,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -304,7 +307,13 @@ fun GradeIcon(g: Grade, size: Int = 24) {
 @Composable
 fun Tile(name: String, value: String, modifier: Modifier = Modifier) = Column(modifier) {
     Text(name, style = MaterialTheme.typography.labelMedium, color = LocalTokens.current.ink2)
-    Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+    Text(withUnit(value), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** Enheten skrives mindre enn tallet, så begge får plass på én linje. */
+fun withUnit(value: String) = buildAnnotatedString {
+    append(value)
+    if (value.firstOrNull()?.isDigit() == true && value.count { it == ' ' } == 1) addStyle(SpanStyle(fontSize = 0.68.em), value.indexOf(' '), value.length)
 }
 
 /** Leser fra databasen, og på nytt når noe er lagret. */
