@@ -215,11 +215,11 @@ fun BarChart(bars: List<Bar>, label: String, modifier: Modifier = Modifier) {
 
 /** Himmelen sett fra antennen: blått er fri sikt, rødt er hindret. */
 @Composable
-fun SkyMap(map: ObstructionMap, modifier: Modifier = Modifier) {
+fun SkyMap(map: ObstructionMap, modifier: Modifier = Modifier.fillMaxWidth()) {
     val c = LocalTokens.current
     val tm = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelMedium.copy(color = c.ink2)
-    Canvas(modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = tr("Kart over sikten fra antennen", "Map of the dish's view of the sky") }) {
+    Canvas(modifier.aspectRatio(1f).semantics { contentDescription = tr("Kart over sikten fra antennen", "Map of the dish's view of the sky") }) {
         val pad = 20.dp.toPx()
         val cw = (size.width - 2 * pad) / map.cols
         val ch = (size.height - 2 * pad) / map.rows

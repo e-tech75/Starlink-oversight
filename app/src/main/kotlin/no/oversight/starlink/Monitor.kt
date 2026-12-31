@@ -200,7 +200,10 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
             job?.let { it.cancel(); it.join() }
             withContext(single) {
                 settings.demo = on
-                if (on) DemoDish.seed(System.currentTimeMillis()).let { demoDb.seed(it.minutes, it.outages, it.speeds, it.weather) }
+                if (on) DemoDish.seed(System.currentTimeMillis()).let {
+                    demoDb.seed(it.minutes, it.outages, it.speeds, it.weather)
+                    for (i in 0L..6L) demoDb.addUsage(LocalDate.now().minusDays(i), (9 + i * 5 % 7) * 1_000_000_000L, (1 + i % 2) * 700_000_000L)
+                }
             }
             _live.value = Live(demo = on, service = service, rev = _live.value.rev + 1)
             restart()

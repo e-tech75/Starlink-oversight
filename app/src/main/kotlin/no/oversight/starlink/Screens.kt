@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -133,6 +134,18 @@ enum class Spot {
     }
 }
 
+/** Plassen siden har. [room] er høyden på ett skjermbilde, og [shrink] er hvor mye det må krympes for å få plass, som for loggen. */
+private data class Page(val wide: Boolean, val room: Dp, val shrink: Float)
+
+@Composable
+private fun BoxWithConstraintsScope.page(pad: PaddingValues): Page {
+    // Tre kolonner fra samme bredde som rutenettet selv bruker.
+    val dir = LocalLayoutDirection.current
+    val wide = maxWidth - pad.calculateStartPadding(dir) - pad.calculateEndPadding(dir) - 28.dp >= 330.dp * 3 + 24.dp
+    val room = (maxHeight - pad.calculateBottomPadding() - 18.dp).coerceAtMost(860.dp)
+    return Page(wide, room, (room / (610.dp * (1 + 0.6f * (LocalDensity.current.fontScale - 1).coerceAtLeast(0f)))).coerceAtMost(1f))
+}
+
 private class Card(val title: String?, val action: (@Composable () -> Unit)?, val body: @Composable ColumnScope.() -> Unit)
 
 @Composable
@@ -143,12 +156,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) = BoxWithConstraints(Modi
     val setAlways = rememberAlwaysOn(m) { always = it }
     val grade = l.grade()
 
-    // Tre kolonner fra samme bredde som rutenettet selv bruker.
-    val dir = LocalLayoutDirection.current
-    val wide = maxWidth - pad.calculateStartPadding(dir) - pad.calculateEndPadding(dir) - 28.dp >= 330.dp * 3 + 24.dp
-    // På et liggende nettbrett får alt plass på ett bilde. Mangler det litt i høyden, krympes det, som for loggen.
-    val room = (maxHeight - pad.calculateBottomPadding() - 18.dp).coerceAtMost(860.dp)
-    val shrink = (room / (610.dp * (1 + 0.6f * (LocalDensity.current.fontScale - 1).coerceAtLeast(0f)))).coerceAtMost(1f)
+    val (wide, room, shrink) = page(pad)
     val tight = wide && shrink >= 0.75f && (l.mode == Mode.OK || l.mode == Mode.DOWN)
 
     val cards = LinkedHashMap<Spot, Card>().apply {
@@ -296,7 +304,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) = BoxWithConstraints(Modi
 
 /** Forklaringen til kuppelen. Ligger bak en knapp, så kortet holder seg lite. */
 @Composable
-private fun SkyHelp(sky: ObstructionMap, dish: DishStatus) {
+private fun SkyHelp(sky: ObstructionMap, dish: DishStatus, map: Boolean = false) {
     var show by remember { mutableStateOf(false) }
     IconButton({ show = true }, Modifier.size(32.dp)) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, tr("Forklar kuppelen", "Explain the dome"), Modifier.size(22.dp), tint = LocalTokens.current.ink2) }
     if (show) AlertDialog(
@@ -304,6 +312,7 @@ private fun SkyHelp(sky: ObstructionMap, dish: DishStatus) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DomeNote(sky, dish)
+                if (map) Note(tr("Kartet viser det samme sett rett ovenfra. Tomt er ikke målt.", "The map shows the same from straight above. Blank is not measured.") + if (sky.northUp) "" else tr(" Antennen oppgir ikke hvor nord er i dette kartet.", " The dish does not say where north is on this map."))
                 if (dish.obstructionValidS < MAPPED) Note(tr("Kuppelen fylles ut mens antennen kartlegger himmelen. Vent til minst tolv timer før du konkluderer.", "The dome fills in while the dish maps the sky. Wait at least twelve hours before you conclude."))
             }
         },
@@ -381,29 +390,29 @@ fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
 // ---------- Antenne ----------
 
 @Composable
-fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) {
+fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val d = l.dish
     val usage by dbState(m, l.rev, l.demo, emptyList<Usage>()) { it.usage(14) }
-    Cards(pad) {
-        if (d == null) {
-            card(tr("Ingen antenne funnet", "No dish found"), full = true) {
+    if (d == null) {
+        Cards(pad) { card(tr("Ingen antenne funnet", "No dish found"), full = true) {
                 Note(tr("Koble enheten til Wi-Fi på Starlink-ruteren. Appen leser antennen på 192.168.100.1, uten innlogging, og kan ikke endre noe på den.", "Connect this device to the Starlink router's Wi-Fi. The app reads the dish at 192.168.100.1 without logging in, and cannot change anything on it."))
                 if (!l.demo) Action(tr("Se med demotall", "View with demo data"), primary = false) { m.setDemo(true) }
-            }
-            return@Cards
-        }
-        if (!l.dishFresh) card(null, full = true) { Note(tr("Antennen svarer ikke akkurat nå. Tallene under er de siste som ble lest.", "The dish is not replying right now. The figures below are the last ones read.")) }
+        } }
+        return@BoxWithConstraints
+    }
+    val (wide, room, shrink) = page(pad)
+    val tight = wide && shrink >= 0.75f
 
-        card(tr("Sikt mot himmelen", "View of the sky")) {
+    val cards = LinkedHashMap<String, Card>().apply {
+        fun card(title: String, action: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) { put(title, Card(title, action, body)) }
+        card(tr("Sikt mot himmelen", "View of the sky"), l.map?.let { { SkyHelp(it, d, true) } }) {
             Fact(tr("Hindret", "Obstructed"), T.num(d.obstructedPct, "%", 2), Limits.obstruction(d.obstructedPct))
-            val h = d.obstructionValidS / 3600
-            if (h < 12) Note(T.duration((d.obstructionValidS * 1000).toLong()).let { t -> tr("Kartet er ikke ferdig: antennen har målt i $t. Vent til minst tolv timer før du konkluderer.", "The map is not finished: the dish has measured for $t. Wait at least twelve hours before drawing conclusions.") })
+            if (d.obstructionValidS < MAPPED) Fact(tr("Kartlagt så langt", "Mapped so far"), T.duration((d.obstructionValidS * 1000).toLong()) + tr(" av 12 t", " of 12 h"))
             l.map?.let {
-                SkyDome(it, d, l.dishFresh)
-                DomeNote(it, d)
+                // Kuppelen og kartet deler plassen som er igjen likt.
+                SkyDome(it, d, l.dishFresh, if (tight) Modifier.weight(1f) else Modifier, tight)
                 Text(tr("Kartet sett rett ovenfra", "The map seen from straight above"), fontWeight = FontWeight.Medium)
-                SkyMap(it)
-                Note(tr("Blått er fri sikt, rødt er hindret, tomt er ikke målt.", "Blue is clear, red is obstructed, blank is not measured.") + if (it.northUp) "" else tr(" Antennen oppgir ikke hvor nord er i dette kartet.", " The dish does not say where north is on this map."))
+                if (tight) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { SkyMap(it, Modifier) } else SkyMap(it)
             } ?: Note(tr("Kartet er ikke hentet ennå.", "The map has not been fetched yet."))
         }
 
@@ -419,7 +428,8 @@ fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) {
                         Text(if (a.good || abs(a.tilt) <= 5) tr("Helling: ingen nødvendig", "Tilt: none needed") else tr("Pek", "Point") + " ${abs(a.tilt).roundToInt()}° ${if (a.tilt > 0) tr("høyere", "higher") else tr("lavere", "lower")}")
                     }
                 }
-                Note(tr("Sett ovenfra. Oppdateres hvert annet sekund mens du justerer, men antennen kan bruke litt tid på å merke endringen. Avvik på himmelen: ${T.num(a.off, "", 1)}°. Inntil 5° regnes som bra her, en grense appen har valgt selv.", "Seen from above. Updates every two seconds while you adjust, but the dish may take a moment to notice the change. Off by ${T.num(a.off, "", 1)}° in the sky. Up to 5° counts as good here, a limit chosen by this app."))
+                Fact(tr("Avvik på himmelen", "Off in the sky"), T.num(a.off, "", 1) + "°", if (a.good) Grade.GOOD else Grade.OK)
+                Note(tr("Sett ovenfra. Følger med mens du justerer, men antennen kan bruke litt tid på å merke endringen. Inntil 5° regnes som bra i denne appen.", "Seen from above. Follows along while you adjust, but the dish may take a moment to notice the change. Up to 5° counts as good in this app."))
                 if (!a.good) Note(tr("Sier Starlink-appen at retningen er riktig, gjelder den. Vent til kalibreringen er ferdig før du flytter antennen.", "If the Starlink app says the direction is right, go by that. Wait until calibration is finished before you move the dish."))
             }
         }
@@ -455,6 +465,25 @@ fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) {
         card(tr("Om antennen", "About the dish")) {
             Fact(tr("Modell", "Model"), d.hardware.ifEmpty { tr("ukjent", "unknown") }); Fact(tr("Programvare", "Software"), d.software.ifEmpty { tr("ukjent", "unknown") }); d.bootCount?.let { Fact(tr("Antall oppstarter", "Number of restarts"), "$it") }
         }
+    }
+
+    Cards(pad) {
+        if (!l.dishFresh) card(null, full = true) { Note(tr("Antennen svarer ikke akkurat nå. Tallene under er de siste som ble lest.", "The dish is not replying right now. The figures below are the last ones read.")) }
+        if (tight) item(span = StaggeredGridItemSpan.FullLine) {
+            val real = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(real.density * shrink, real.fontScale)) {
+                // Bare sikten har fast høyde. Mange varsler fra antennen kan gjøre de andre kolonnene lengre, og da kan siden rulles.
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val all = cards.values.toList()
+                    listOf(listOf(0), listOf(1, 3), listOf(2, 4)).forEach { lane ->
+                        Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
+                            lane.forEach { i -> all[i].let { GlassCard(it.title, if (i == 0) Modifier.height(room / shrink) else Modifier, true, it.action, it.body) } }
+                        }
+                    }
+                }
+            }
+        }
+        else cards.values.forEach { card(it.title, action = it.action, body = it.body) }
     }
 }
 
