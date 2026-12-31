@@ -108,6 +108,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import no.oversight.starlink.core.Grade
+import no.oversight.starlink.core.Text as T
 import java.io.File
 import no.oversight.starlink.core.Words
 import no.oversight.starlink.core.en
@@ -230,7 +231,12 @@ private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, set
             val board = room.takeIf { tab == Tab.LOG && (live.demo || m.settings.testStart > 0) && maxWidth >= 1000.dp && shrink >= 0.75f }
             val top = safe.calculateTopPadding() + if (board == null) 60.dp else 4.dp
             val bar: @Composable () -> Unit = {
-                if (live.demo) Pill(tr("Demotall", "Demo data")) else if (live.service) Pill(tr("Hele døgnet", "24/7"))
+                if (live.demo) Pill(tr("Demotall", "Demo data"))
+                else if (m.settings.testStart > 0 && tab != Tab.LOG) {
+                    // En telefon har bare plass til ett ord ved siden av navnet på siden.
+                    val left = T.duration(maxOf(m.settings.testStart + m.settings.testHours * 3_600_000L - System.currentTimeMillis(), 0))
+                    Pill(if (wide) tr("Logger, $left igjen", "Logging, $left left") else tr("Logger", "Logging")) { idx = Tab.LOG.ordinal }
+                }
                 IconButton({ info = true }) {
                     BadgedBox({ if (update is Update.Available) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
                         Icon(Icons.Outlined.Info, if (update is Update.Available) tr("Info, ny versjon klar", "Info, new version ready") else "Info")

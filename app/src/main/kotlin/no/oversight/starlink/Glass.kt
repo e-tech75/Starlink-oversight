@@ -1,5 +1,7 @@
 package no.oversight.starlink
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -126,8 +128,8 @@ fun Modifier.floatingGlass(shape: Shape): Modifier {
 }
 
 @Composable
-fun Pill(text: String) = Text(
-    text, Modifier.glass(CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+fun Pill(text: String, click: (() -> Unit)? = null) = Text(
+    text, Modifier.clip(CircleShape).glass(CircleShape).then(if (click == null) Modifier else Modifier.clickable(role = Role.Button, onClick = click)).padding(horizontal = 12.dp, vertical = 6.dp),
     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
 )
 
