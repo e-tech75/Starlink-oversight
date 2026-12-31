@@ -130,6 +130,7 @@ private fun ColumnScope.Results(l: Live, log: LineLog, s: Summary, points: List<
             )
         }
         LineChart(points, "ms", step * 3, tr("Ping siden start", "Ping since start"), time, tr("Bra under", "Good below") to 60f, Modifier.weight(1f), fill = true)
+        if (s.checks > 0) Text(T.checks(s.checks), style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         s.weatherNotes(log.kind).takeIf { it.isNotEmpty() }?.let { w -> Text(w.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.ink2, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     }
 }

@@ -81,6 +81,8 @@ class Settings(val prefs: Prefs) {
     var weather: Boolean?
         get() = if (prefs.has("weather")) prefs.bool("weather", false) else null
         set(v) = if (v == null) prefs.remove("weather") else prefs.put("weather", v)
+    /** Stikkprøver mens appen er lukket. Brukes bare på iOS. */
+    var checks by bool("checks", true)
     /** Omtrentlig posisjon for værvarselet, «bredde,lengde» med to desimaler. */
     var place: String?
         get() = prefs.string("place")
@@ -164,6 +166,7 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
     private val forecasting = Mutex()
     private var visible = false
     private var service = false
+    private var checking = false
     private var job: Job? = null
     @Volatile private var speedBusy = false
 
@@ -171,9 +174,27 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
     fun setService(v: Boolean) { service = v; _live.update { it.copy(service = v) }; refresh() }
 
     private fun refresh() = lock.use {
-        val want = visible || service
+        val want = visible || service || checking
         if (want && job?.isActive != true) job = scope.launch { run() }
         if (!want) { job?.cancel(); job = null }
+    }
+
+    /** Måler en kort stund mens appen er lukket. Kommer den fram imens, går målingen videre som vanlig. */
+    suspend fun check(ms: Long = 22_000) {
+        if (visible || service || settings.demo) return
+        val began = nowMs()
+        checking = true
+        refresh()
+        try { delay(ms) } finally {
+            withContext(NonCancellable) {
+                checking = false
+                val old = lock.use { job }
+                refresh()
+                if (!visible) old?.join() // siste minutt må være lagret før iOS stopper appen
+                withContext(single) { if (realDb.minutes(began / 60_000 * 60_000, nowMs()).isNotEmpty()) realDb.addCheck(began) }
+                changed()
+            }
+        }
     }
 
     init {
@@ -185,7 +206,7 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         val old = job
         job = null
         old?.cancel()
-        if (visible || service) job = scope.launch { old?.join(); run() }
+        if (visible || service || checking) job = scope.launch { old?.join(); run() }
     }
 
     fun setEnglish(on: Boolean) { settings.english = on; alerts.channels(); _live.update { it.copy(speedError = null, weatherError = null) } }
@@ -363,7 +384,7 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
                     fails++
                     if (fails >= 2 && src != null) _live.update { it.copy(dishFresh = false, dishMissing = !it.dishKnown) }
                 }
-                val fast = visible || engine.outageSince != null
+                val fast = visible || checking || engine.outageSince != null
                 delay(if (fast) 2_000 else 10_000)
             }
         } finally {

@@ -106,7 +106,7 @@ private class Stamp(val pattern: () -> String) { fun at(t: Long) = timeText(t, p
 private fun date(d: Day) = if (Lang.english) timeText(d.startMs(), "d MMM") else "${d.dayOfMonth}.${d.month}"
 private const val MAPPED = 12 * 3600 // sekunder før kartet over himmelen er til å stole på
 
-private fun load(db: Db, from: Long, to: Long) = Summary.of(from, to, db.minutes(from, to), db.outages(from, to), db.speeds(from, to), db.weather(from, to))
+private fun load(db: Db, from: Long, to: Long) = Summary.of(from, to, db.minutes(from, to), db.outages(from, to), db.speeds(from, to), db.weather(from, to), db.checks(from, to))
 private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
 
 // ---------- Nå ----------
@@ -273,7 +273,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) = BoxWithConstraints(Modi
 
         if (!always && !l.demo) card(Spot.ALWAYS, tr("Følg med hele døgnet", "Watch around the clock")) {
             if (!BACKGROUND) {
-                if (!tight) Note(tr("iPhone og iPad måler bare mens appen er framme. Hold skjermen på og la enheten stå på lader med appen åpen, så går målingen videre.", "iPhone and iPad measure only while the app is on screen. Keep the screen on and leave the device charging with the app open, and measuring continues."))
+                if (!tight) Note(tr("iPhone og iPad måler fast bare mens appen er framme. Ellers tas korte stikkprøver når iOS slipper til. Hold skjermen på og la enheten stå på lader med appen åpen, så går målingen videre.", "iPhone and iPad measure continuously only while the app is on screen. Otherwise short checks run when iOS allows. Keep the screen on and leave the device charging with the app open, and measuring continues."))
                 Action(tr("Hold skjermen på", "Keep the screen on")) { setAlways(true) }
                 return@card
             }
@@ -554,6 +554,7 @@ fun StatsScreen(l: Live, m: Monitor, pad: PaddingValues) {
             Fact(tr("Fart ned, median", "Download, median"), T.num(s.medianDown, "Mbit/s"))
             Fact(tr("Fart opp, median", "Upload, median"), T.num(s.medianUp, "Mbit/s"))
             Note(tr("Målt i ${T.duration(s.coveredMs)}, ${T.num(s.coveragePct, "%")} av perioden.", "Measured for ${T.duration(s.coveredMs)}, ${T.num(s.coveragePct, "%")} of the period."))
+            if (s.checks > 0) Note(T.checks(s.checks))
         }
         card(tr("Ping over tid (ms)", "Ping over time (ms)")) { LineChart(x.points, "ms", days * DAY / 240 * 3, tr("Ping over tid", "Ping over time"), { short.at(it) }, tr("Bra under", "Good below") to 60f) }
         card(tr("Ping gjennom døgnet (ms)", "Ping by hour of day (ms)")) { BarChart(x.hours, tr("Median ping for hver time i døgnet", "Median ping for each hour of the day")) }
@@ -687,6 +688,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, shrink
                 }
                 if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (hours * 3_600_000L) }, Modifier.fillMaxWidth())
                 if (now - log.start > 15 * 60_000 && s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
+                if (s.checks > 0) Note(T.checks(s.checks))
             }
             card(tr("Fartstest", "Speed test")) { SpeedBody(l, m, log.start) }
             if (!l.demo) card(tr("Valg for loggen", "Log options"), body = options)
@@ -846,6 +848,7 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
     var always by remember { mutableStateOf(st.alwaysOn) }
     var any by remember { mutableStateOf(st.anyNetwork) }
     var auto by remember { mutableStateOf(st.autoSpeed) }
+    var checks by remember { mutableStateOf(st.checks) }
     var ask by remember { mutableStateOf(false) }
     val setAlways = rememberAlwaysOn(m) { always = it }
     val setWeather = rememberWeather(m)
@@ -858,8 +861,9 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
             }
         }
         card(tr("Måling", "Measuring")) {
-            if (!BACKGROUND) Toggle(tr("Hold skjermen på", "Keep the screen on"), tr("Målingen går bare mens appen er framme. Med skjermen på og enheten på lader kan den gå hele døgnet.", "Measuring runs only while the app is on screen. With the screen on and the device charging, it can run around the clock."), always, setAlways)
+            if (!BACKGROUND) Toggle(tr("Hold skjermen på", "Keep the screen on"), tr("Målingen går fast bare mens appen er framme. Med skjermen på og enheten på lader kan den gå hele døgnet.", "Measuring runs continuously only while the app is on screen. With the screen on and the device charging, it can run around the clock."), always, setAlways)
             else Toggle(tr("Mål hele døgnet", "Measure 24/7"), tr("Går videre når appen er lukket og etter omstart. Bruker strøm, så ha enheten på lader.", "Continues when the app is closed and after a restart. Uses power, so keep the device on its charger."), always, setAlways)
+            if (!BACKGROUND) Toggle(tr("Stikkprøver i bakgrunnen", "Background checks"), tr("Når appen er lukket, måler den et halvt minutt av gangen og henter antennens bruddlogg. iOS bestemmer hvor ofte, og Bakgrunnsoppdatering må være på.", "While the app is closed, it measures for half a minute at a time and reads the dish's outage log. iOS decides how often, and Background App Refresh must be on."), checks) { checks = it; st.checks = it }
             Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Regn med 0,6 til 1,5 GB per døgn.", "Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
             Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("For å sammenligne med linja du har i dag. Slå av igjen når antennen er på plass.", "To compare with the line you have today. Turn it off again once the dish is in place."), any) { any = it; st.anyNetwork = it }
             Toggle(tr("Vær på Nå og i loggen", "Weather on Now and in the log"), l.weatherError?.takeIf { st.place == null } ?: tr("Omtrentlig posisjon hentes én gang når du slår på, og slettes når du slår av. Fiberlogger får ikke vær.", "Your approximate location is read once when you turn this on, and deleted when you turn it off. Fibre logs do not include weather."), l.weatherBusy || st.place != null, setWeather)

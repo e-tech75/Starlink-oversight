@@ -13,7 +13,8 @@ ett offentlig repo for både kode og releases.
 - `core/` er ren Kotlin med protokoll, målemotor og vurdering. `:core:fakeDish` er antennen CI tester mot.
 - iOS-appen (`ios/`) bygges av de samme filene som Android: `core/src/shared` og `app/src/shared`. Der kan ikke Java eller Android
   brukes. Det plattformen må gi selv, ligger i `Platform.kt`, `Met.kt` og `Net.kt`, med samme navn på begge sider.
-- iOS måler bare mens appen er framme (`BACKGROUND = false`). Nye databasetabeller legges i `upgrade()` i `Db.kt`, som begge bruker.
+- iOS måler fast bare mens appen er framme (`BACKGROUND = false`). Ellers kjører `Checks.kt` korte stikkprøver når iOS vekker appen.
+  Nye databasetabeller legges i `upgrade()` i `Db.kt`, som begge bruker.
 - iOS-koden kan kompileres på Linux med `gradle -Pios -Pkotlin.native.enableKlibsCrossCompilation=true :ios:compileKotlinIosArm64`.
   Test og bygg går på Mac i workflowen «iOS».
 - Emulatortesten kjører på telefon og nettbrett. Skjermbildene ligger som base64 i jobbloggen.

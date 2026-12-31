@@ -3,6 +3,7 @@
 Måler internettlinja hjemme, enten du har fiber eller Starlink, viser hvor feilen ligger, og lager en rapport der to linjer kan
 sammenlignes. Med Starlink leser appen også antennen. Android-app for telefon og nettbrett.
 En utgave for iPhone og iPad er under arbeid, og ligger ikke i App Store ennå.
+iOS stopper apper i bakgrunnen, så der går målingen fast bare mens appen er framme. Ellers tas korte stikkprøver når iOS slipper til.
 
 Uavhengig av SpaceX. Starlink er et varemerke for SpaceX.
 

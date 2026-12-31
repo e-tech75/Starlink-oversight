@@ -21,12 +21,13 @@ interface Row {
     fun float(i: Int): Float?
 }
 
-/** Versjonen av databasen. 2 la til været. Målingene fra før røres ikke. */
-const val DB_VERSION = 2
+/** Versjonen av databasen. 2 la til været, 3 stikkprøvene. Målingene fra før røres ikke. */
+const val DB_VERSION = 3
 private const val WEATHER = "CREATE TABLE weather(t INTEGER PRIMARY KEY, temp REAL, rain REAL, wind REAL, symbol TEXT)"
+private const val PROBE = "CREATE TABLE probe(t INTEGER PRIMARY KEY)"
 
 /** Det som må kjøres for å komme fra versjon [old], der 0 er en ny database. */
-fun upgrade(old: Int): List<String> = if (old == 0) SCHEMA else if (old < 2) listOf(WEATHER) else emptyList()
+fun upgrade(old: Int): List<String> = if (old == 0) SCHEMA else listOfNotNull(WEATHER.takeIf { old < 2 }, PROBE.takeIf { old < 3 })
 
 private val SCHEMA = listOf(
     "CREATE TABLE minute(t INTEGER PRIMARY KEY, covered INTEGER, sent INTEGER, lost INTEGER, ping REAL, pmax REAL, jitter REAL, gw REAL, down REAL, up REAL)",
@@ -36,6 +37,7 @@ private val SCHEMA = listOf(
     "CREATE TABLE speed(id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, down REAL, up REAL, ping REAL)",
     "CREATE TABLE usage(day TEXT PRIMARY KEY, down INTEGER, up INTEGER)",
     WEATHER,
+    PROBE,
 )
 
 /** Alle målingene. Demo bruker en egen fil, så oppdiktede tall aldri havner sammen med ekte. */
@@ -81,6 +83,10 @@ class Db(private val sql: Sql) {
     fun add(s: Speed) = sql.exec("INSERT INTO speed(t,down,up,ping) VALUES(?,?,?,?)", s.t, s.down, s.up, s.ping)
     fun speeds(from: Long, to: Long) = sql.query("SELECT t,down,up,ping FROM speed WHERE t>=? AND t<=? ORDER BY t DESC", from, to) { Speed(it.long(0), it.float(1) ?: 0f, it.float(2) ?: 0f, it.float(3)) }
 
+    /** En stikkprøve gjort mens appen var lukket. Selve målingen ligger sammen med de andre minuttene. */
+    fun addCheck(t: Long) = sql.exec("INSERT OR IGNORE INTO probe VALUES(?)", t)
+    fun checks(from: Long, to: Long) = sql.query("SELECT COUNT(*) FROM probe WHERE t>=? AND t<=?", from, to) { it.long(0).toInt() }.first()
+
     /** Et nyere varsel erstatter det gamle for samme time. */
     fun add(w: Weather) = sql.exec("INSERT OR REPLACE INTO weather VALUES(?,?,?,?,?)", w.t, w.temp, w.rain, w.wind, w.symbol)
 
@@ -95,12 +101,12 @@ class Db(private val sql: Sql) {
     fun usage(days: Int) = sql.query("SELECT day,down,up FROM usage ORDER BY day DESC LIMIT $days") { Usage(Day.parse(it.text(0)), it.long(1), it.long(2)) }
 
     fun seed(minutes: List<Minute>, outages: List<Outage>, speeds: List<Speed>, weather: List<Weather> = emptyList()) = sql.tx {
-        listOf("minute", "outage", "event", "speed", "usage", "weather").forEach { sql.exec("DELETE FROM $it") }
+        listOf("minute", "outage", "event", "speed", "usage", "weather", "probe").forEach { sql.exec("DELETE FROM $it") }
         minutes.forEach(::add); outages.forEach(::add); speeds.forEach(::add); weather.forEach(::add)
     }
 
     fun clear() = seed(emptyList(), emptyList(), emptyList())
 
-    /** Minuttene og været spares i et halvt år. Brudd og fartstester spares for godt. */
-    fun prune(now: Long) = listOf("minute", "weather").forEach { sql.exec("DELETE FROM $it WHERE t<?", now - 183L * 86_400_000) }
+    /** Minuttene, været og stikkprøvene spares i et halvt år. Brudd og fartstester spares for godt. */
+    fun prune(now: Long) = listOf("minute", "weather", "probe").forEach { sql.exec("DELETE FROM $it WHERE t<?", now - 183L * 86_400_000) }
 }

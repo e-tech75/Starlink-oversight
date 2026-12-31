@@ -34,6 +34,8 @@ data class Summary(
     val dishOnly: List<Outage>,
     val speeds: List<Speed>,
     val weather: List<Weather> = emptyList(),
+    /** Korte målinger gjort mens appen var lukket. De er med i tiden som er målt. */
+    val checks: Int = 0,
 ) {
     val coveragePct get() = if (to <= from) 0f else (coveredMs * 100f / (to - from)).coerceIn(0f, 100f)
     val downtimeMs get() = outages.sumOf { it.durationMs }
@@ -59,7 +61,7 @@ data class Summary(
     companion object {
         fun median(v: List<Float>): Float? = v.sorted().let { if (it.isEmpty()) null else if (it.size % 2 == 1) it[it.size / 2] else (it[it.size / 2 - 1] + it[it.size / 2]) / 2 }
 
-        fun of(from: Long, to: Long, minutes: List<Minute>, all: List<Outage>, speeds: List<Speed>, weather: List<Weather> = emptyList()): Summary {
+        fun of(from: Long, to: Long, minutes: List<Minute>, all: List<Outage>, speeds: List<Speed>, weather: List<Weather> = emptyList(), checks: Int = 0): Summary {
             val mm = minutes.filter { it.t in from..to }
             val seen = all.filter { it.end >= from && it.start <= to }
             val app = seen.filter { !it.fromDish }
@@ -82,6 +84,7 @@ data class Summary(
                 dishOnly = seen.filter { d -> d.fromDish && app.none { it.overlaps(d.start, d.end) } },
                 speeds = speeds.filter { it.t in from..to },
                 weather = weather,
+                checks = checks,
             )
         }
     }
@@ -166,12 +169,15 @@ object Text {
 
     fun bytes(b: Long): String = if (b >= 1_000_000_000) decimals(b / 1e9, 1) + " GB" else decimals(b / 1e6, 0) + " MB"
 
+    fun checks(n: Int) = tr("Av dette $n ${if (n == 1) "stikkprøve" else "stikkprøver"} mens appen var lukket. Brudd mellom stikkprøvene kan mangle.", "Includes $n background ${if (n == 1) "check" else "checks"} while the app was closed. Outages between checks may be missing.")
+
     fun report(s: Summary, log: LineLog, by: String = "", zone: Zone = localZone): String = buildString {
         appendLine(tr("LINJERAPPORT", "LINE REPORT") + ": ${log.name}")
         appendLine(tr("Linje", "Line") + ": ${log.kind.label}")
         if (by.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $by")
         appendLine(tr("Periode", "Period") + ": ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
         appendLine(tr("Målt", "Measured") + ": ${duration(s.coveredMs)} (${num(s.coveragePct, "%")} ${tr("av perioden", "of the period")})")
+        if (s.checks > 0) appendLine(checks(s.checks))
         appendLine()
         appendLine(tr("Vurdering", "Verdict") + ": ${s.verdict(log.obstructedPct).label}")
         appendLine(tr("Oppetid", "Uptime") + ": ${uptime(s.uptimePct)}")

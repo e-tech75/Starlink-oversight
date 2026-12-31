@@ -130,11 +130,13 @@ final class AppTests: XCTestCase {
         for (lang, look, names) in [("no", "NIGHT", ["Nå", "Brudd", "Antenne", "Statistikk", "Logg", "Innstillinger"]), ("en", "DAY", ["Now", "Outages", "Dish", "Stats", "Log", "Settings"])] {
             start("-lang", lang, "-look", look, "-demo", "1")
             see(lang == "no" ? "Linja er" : "The line is", 60)
-            if pad { XCUIDevice.shared.orientation = .landscapeLeft; sleep(3) }
-            for n in names {
-                open(n)
-                sleep(3)
-                shot("\(lang)-\(n.replacingOccurrences(of: "å", with: "aa"))")
+            for side in pad ? [UIDeviceOrientation.portrait, .landscapeLeft] : [.portrait] {
+                if pad { XCUIDevice.shared.orientation = side; sleep(3) }
+                for n in names {
+                    open(n)
+                    sleep(3)
+                    shot("\(lang)-\(n.replacingOccurrences(of: "å", with: "aa"))\(side == .portrait ? "" : "-liggende")")
+                }
             }
             app.terminate()
         }

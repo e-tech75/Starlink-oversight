@@ -335,6 +335,9 @@ class AppTest {
             assertEquals(Rough.SLEET, db.weather(1000, 100_000).single().rough)
         }
         c.deleteDatabase("gammel.db")
+        // Fra 0.2.70 mangler bare stikkprøvene.
+        assertEquals(listOf("CREATE TABLE probe(t INTEGER PRIMARY KEY)"), upgrade(2))
+        assertEquals(emptyList<String>(), upgrade(DB_VERSION))
 
         val svar = """{"properties":{"timeseries":[
             {"time":"2026-12-31T12:00:00Z","data":{"instant":{"details":{"air_temperature":0.3,"wind_speed":5.2}},"next_1_hours":{"summary":{"symbol_code":"sleet"},"details":{"precipitation_amount":1.4}}}},

@@ -38,7 +38,7 @@ private fun open(name: String): Sql {
     return Sql("$dir/$name")
 }
 
-private val monitor by lazy { Monitor(::open, Settings(Prefs()), LanWatcher(), Alerts(), Place::find) }
+internal val monitor by lazy { Monitor(::open, Settings(Prefs()), LanWatcher(), Alerts(), Place::find) }
 
 private fun awake(on: Boolean) { UIApplication.sharedApplication.idleTimerDisabled = on }
 
@@ -48,7 +48,7 @@ fun mainViewController(): UIViewController {
     Lang.english = m.settings.english
     awake(m.settings.alwaysOn)
     val c = NSNotificationCenter.defaultCenter
-    c.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { m.setVisible(false) }
+    c.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { m.setVisible(false); Checks.plan() }
     c.addObserverForName(UIApplicationWillEnterForegroundNotification, null, null) { m.setVisible(true) }
     m.setVisible(true)
     return ComposeUIViewController({ onFocusBehavior = OnFocusBehavior.DoNothing }) { App(m) } // skjermene flytter seg selv for tastaturet

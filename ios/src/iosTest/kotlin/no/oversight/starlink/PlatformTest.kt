@@ -16,6 +16,7 @@ import no.oversight.starlink.core.Text
 import no.oversight.starlink.core.Weather
 import no.oversight.starlink.core.Zone
 import no.oversight.starlink.core.en
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
@@ -80,6 +81,23 @@ class PlatformTest {
             assertTrue(minutes(0, Long.MAX_VALUE).isEmpty())
         }
         sql.close()
+    }
+
+    /** Det iOS starter i bakgrunnen: måler kort, leser antennen, lagrer, og stopper av seg selv. */
+    @Test fun stikkproeve() {
+        val d = NSUserDefaults(suiteName = "test-check")
+        listOf("demo", "test_start", "any_network", "checks", "place").forEach(d::removeObjectForKey)
+        listOf("", "-wal", "-journal", "-shm").forEach { NSFileManager.defaultManager.removeItemAtPath(NSTemporaryDirectory() + "check-oversight.db" + it, null) }
+        val m = Monitor({ Sql(NSTemporaryDirectory() + "check-$it") }, Settings(Prefs(d)), LanWatcher(), Alerts()) { null }
+        runBlocking { m.check(12_000) }
+        val s = m.db.minutes(0, Long.MAX_VALUE)
+        assertTrue(s.sumOf { it.coveredMs } in 3_000..15_000 && s.any { it.ping != null }, "$s ${m.live.value}")
+        assertEquals("fake_dish", m.live.value.dish?.hardware)
+        assertEquals(1, m.db.checks(0, Long.MAX_VALUE))
+        assertEquals(Mode.STOPPED, m.live.value.mode)
+        val sent = s.sumOf { it.sent }
+        runBlocking { delay(4_000) }
+        assertEquals(sent, m.db.minutes(0, Long.MAX_VALUE).sumOf { it.sent }, "Målingen gikk videre")
     }
 
     @Test fun innstillinger() {
