@@ -121,6 +121,11 @@ class AppTest {
         rule.waitUntilAtLeastOneExists(hasText("oppetid\nsiste døgn", substring = true), 10_000)
         val under = rule.onNodeWithText("oppetid\nsiste døgn", substring = true).fetchSemanticsNode().size.width / rule.activity.resources.displayMetrics.density
         assertTrue("Teksten går inn i målebuen: $under dp", under <= 150)
+        if (rule.activity.resources.configuration.screenWidthDp >= 1200) {
+            fun left(t: String) = rule.onNodeWithText(t).fetchSemanticsNode().boundsInRoot.left
+            assertEquals("Ping skal ligge under været", left("Været"), left("Ping akkurat nå"), 1f)
+            assertEquals("Trafikk skal ligge under veien ut", left("Veien ut"), left("Trafikk gjennom antennen"), 1f)
+        }
         for (t in listOf("Nå", "Brudd", "Antenne", "Statistikk", "Logg")) { open(t); shot("demo-$t".replace("å", "aa")) }
         rule.waitUntilAtLeastOneExists(hasText("Lagre på enheten"), 10_000)
         rule.runOnUiThread { monitor.setDemo(false) }
@@ -284,6 +289,13 @@ class AppTest {
         assertEquals(null, Probe.connect(gone, "1.1.1.1", 443))
         assertEquals(null, Probe.gateway(gone, "192.168.1.1"))
         assertEquals(false, Probe.allowed(gone))
+    }
+
+    @Test fun f_alleKortHarPlassPaaNaa() {
+        for (gone in listOf(emptySet(), setOf(Spot.SKY), setOf(Spot.WEATHER), setOf(Spot.SKY, Spot.WEATHER), setOf(Spot.ALWAYS))) {
+            val has = Spot.entries.toSet() - gone
+            assertEquals("Uten $gone", has.sorted(), Spot.lanes(has).flatten().sorted())
+        }
     }
 
     @Test fun i_vaeret() {

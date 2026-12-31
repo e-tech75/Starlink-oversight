@@ -331,11 +331,14 @@ fun Cards(pad: PaddingValues, content: LazyStaggeredGridScope.() -> Unit) = Lazy
 
 fun LazyStaggeredGridScope.card(title: String?, full: Boolean = false, body: @Composable ColumnScope.() -> Unit) =
     item(span = if (full) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane) {
-        Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            body()
-        }
+        GlassCard(title, body)
     }
+
+@Composable
+fun GlassCard(title: String?, body: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
+    if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    body()
+}
 
 @Composable
 fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.ink2)

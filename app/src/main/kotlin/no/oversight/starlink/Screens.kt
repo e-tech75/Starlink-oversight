@@ -8,6 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -42,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -98,6 +104,22 @@ private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" els
 
 // ---------- Nå ----------
 
+/** Kortene på Nå, i rekkefølgen de har på telefon. */
+enum class Spot {
+    DIAL, SKY, WEATHER, WAY, PING, TRAFFIC, DAY, SPEED, ALWAYS;
+
+    companion object {
+        /** Faste plasser i tre kolonner, så de blir omtrent like høye. Med kuppelen er det ett høyt kort mer. */
+        fun lanes(has: Set<Spot>): List<List<Spot>> = when {
+            SKY in has -> listOf(listOf(DIAL, WAY, TRAFFIC), listOf(SKY, SPEED, ALWAYS), listOf(WEATHER, PING, DAY))
+            WEATHER in has -> listOf(listOf(DIAL, DAY, ALWAYS), listOf(WEATHER, PING), listOf(WAY, TRAFFIC, SPEED))
+            else -> listOf(listOf(DIAL, ALWAYS), listOf(PING, DAY), listOf(WAY, TRAFFIC, SPEED))
+        }.map { lane -> lane.filter { it in has } }
+    }
+}
+
+private class Card(val title: String?, val body: @Composable ColumnScope.() -> Unit)
+
 @Composable
 fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
     val sum by dbState(m, l.rev, l.demo, null as Summary?) { System.currentTimeMillis().let { n -> load(it, n - DAY, n) } }
@@ -106,8 +128,10 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
     val setAlways = rememberAlwaysOn(m) { always = it }
     val grade = l.grade()
 
-    Cards(pad) {
-        card(null) {
+    val cards = LinkedHashMap<Spot, Card>().apply {
+        fun card(spot: Spot, title: String?, body: @Composable ColumnScope.() -> Unit) { put(spot, Card(title, body)) }
+
+        card(Spot.DIAL, null) {
             if (l.mode == Mode.OK || l.mode == Mode.DOWN) {
                 val line = m.measured(l)
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
@@ -156,7 +180,7 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
         val sky = l.map
         val dish = l.dish
-        if (sky != null && dish != null) card(tr("Himmelen over antennen", "The sky above the dish")) {
+        if (sky != null && dish != null) card(Spot.SKY, tr("Himmelen over antennen", "The sky above the dish")) {
             SkyDome(sky, dish, l.dishFresh)
             val side = remember(sky, Lang.english) { sky.blockedToward() }
             Fact(
@@ -167,9 +191,9 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
             DomeNote(sky, dish)
         }
 
-        weatherCard(l, m, sky24)
+        if (l.demo || m.settings.weather != false) card(Spot.WEATHER, tr("Været", "Weather")) { WeatherBody(l, m, sky24) }
 
-        card(tr("Veien ut", "The way out")) {
+        card(Spot.WAY, tr("Veien ut", "The way out")) {
             val down = l.mode == Mode.DOWN
             val d = l.dish
             val rssi = l.lan?.rssi ?: if (l.demo) -52 else null
@@ -191,18 +215,18 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
             )
         }
 
-        card(tr("Ping akkurat nå", "Ping right now")) {
+        card(Spot.PING, tr("Ping akkurat nå", "Ping right now")) {
             LineChart(l.pings.map { Pt(it.first, it.second) }, "ms", 15_000, tr("Ping de siste minuttene", "Ping over the last few minutes"), { clock.at(it) }, tr("Bra under", "Good below") to 60f)
         }
 
-        card(tr("Trafikk gjennom antennen", "Traffic through the dish")) {
+        card(Spot.TRAFFIC, tr("Trafikk gjennom antennen", "Traffic through the dish")) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Tile(tr("Ned", "Down"), T.num(l.dish?.downMbps, "Mbit/s", 1)); Tile(tr("Opp", "Up"), T.num(l.dish?.upMbps, "Mbit/s", 1))
             }
             Note(tr("Det hele huset bruker akkurat nå. Kjør en fartstest for å se hva linja kan gi.", "What the whole house is using right now. Run a speed test to see what the line can deliver."))
         }
 
-        card(tr("Siste døgn", "Last 24 hours")) {
+        card(Spot.DAY, tr("Siste døgn", "Last 24 hours")) {
             val s = sum
             if (s == null || !s.enough) Note(tr("Kommer når det er målt i minst ti minutter.", "Appears after at least ten minutes of measuring."))
             else {
@@ -213,16 +237,33 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
             }
         }
 
-        SpeedCard(l, m)
+        card(Spot.SPEED, tr("Fartstest", "Speed test")) { SpeedBody(l, m) }
 
-        if (!always && !l.demo) card(tr("Følg med hele døgnet", "Watch around the clock")) {
+        if (!always && !l.demo) card(Spot.ALWAYS, tr("Følg med hele døgnet", "Watch around the clock")) {
             Note(tr("Nå måler appen bare mens den er åpen. Slå på døgnmåling på enheten som står hjemme, helst et nettbrett på lader.", "The app now measures only while it is open. Turn on 24/7 measuring on the device that stays at home, ideally a tablet on its charger."))
             Action(tr("Slå på døgnmåling", "Turn on 24/7 measuring")) { setAlways(true) }
         }
     }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Samme grense som rutenettet selv bruker for tre kolonner.
+        val d = LocalLayoutDirection.current
+        val wide = maxWidth - pad.calculateStartPadding(d) - pad.calculateEndPadding(d) - 28.dp >= 330.dp * 3 + 24.dp
+        Cards(pad) {
+            if (wide) item(span = StaggeredGridItemSpan.FullLine) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Spot.lanes(cards.keys).forEach { lane ->
+                        Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) { lane.forEach { spot -> key(spot) { cards.getValue(spot).let { GlassCard(it.title, it.body) } } } }
+                    }
+                }
+            }
+            else cards.values.forEach { card(it.title, body = it.body) }
+        }
+    }
 }
 
-private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope.SpeedCard(l: Live, m: Monitor, since: Long = 0) = card(tr("Fartstest", "Speed test")) {
+@Composable
+private fun ColumnScope.SpeedBody(l: Live, m: Monitor, since: Long = 0) {
     val last by dbState(m, l.rev, l.demo to since, null as Speed?) { it.speeds(since, Long.MAX_VALUE).firstOrNull() }
     if (l.speedPhase != null) {
         Tile(l.speedPhase, T.num(l.speedNow, "Mbit/s"))
@@ -547,7 +588,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, shrink
                 if (!l.demo) LinearProgressIndicator({ (now - log.start).toFloat() / (hours * 3_600_000L) }, Modifier.fillMaxWidth())
                 if (now - log.start > 15 * 60_000 && s.coveragePct < 80) Note(tr("Bare ${T.num(s.coveragePct, "%")} av perioden er målt. Resultatet er usikkert til dekningen er høyere.", "Only ${T.num(s.coveragePct, "%")} of the period has been measured. The result is uncertain until coverage is higher."))
             }
-            SpeedCard(l, m, log.start)
+            card(tr("Fartstest", "Speed test")) { SpeedBody(l, m, log.start) }
             if (!l.demo) card(tr("Valg for loggen", "Log options"), body = options)
             card(tr("Rapport", "Report")) {
                 if (!l.demo) NameField(tr("Navn på logg og rapport", "Name of log and report"), name, m.defaultName(l)) { name = it; st.name = it }
