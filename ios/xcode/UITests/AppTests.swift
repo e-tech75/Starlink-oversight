@@ -106,6 +106,12 @@ final class AppTests: XCTestCase {
         shot("logg-gaar")
         reach("Lagre på enheten")
         tap("Lagre på enheten")
+        if !find("linjerapport-fiberprove").waitForExistence(timeout: 20) {
+            // Apples vindu viser av og til ikke filnavnet. Da lagres rapporten, og den må ligge i mappa når vinduet åpnes igjen.
+            shot("lagre-uten-navn")
+            tap("Save")
+            tap("Lagre på enheten")
+        }
         see("linjerapport-fiberprove")
         shot("lagre")
         app.terminate()
