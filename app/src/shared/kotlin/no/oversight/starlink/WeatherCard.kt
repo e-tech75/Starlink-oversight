@@ -29,6 +29,7 @@ import no.oversight.starlink.core.DishAlert
 import no.oversight.starlink.core.LineKind
 import no.oversight.starlink.core.Rough
 import no.oversight.starlink.core.Sky
+import no.oversight.starlink.core.Units
 import no.oversight.starlink.core.Weather
 import no.oversight.starlink.core.nowMs
 import no.oversight.starlink.core.tr
@@ -54,7 +55,7 @@ private val Weather.icon get() = when (sky) {
     Sky.THUNDER -> Icons.Outlined.Thunderstorm
 }
 
-private fun degrees(v: Float?) = if (v == null) "" else "${v.roundToInt()}°" // roundToInt gir aldri minus null
+private fun degrees(v: Float?) = if (v == null) "" else Units().temp(v)
 private fun hour(t: Long) = "${Day.hour(t)}".padStart(2, '0')
 
 @Composable
@@ -75,12 +76,12 @@ fun ColumnScope.WeatherBody(l: Live, m: Monitor, hours: List<Weather>) {
         Text(degrees(now.temp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Column(Modifier.weight(1f)) {
             Text(now.rough?.takeIf { it != Rough.WIND }?.label ?: now.label, fontWeight = FontWeight.SemiBold)
-            Text(listOfNotNull(now.rain?.takeIf { it > 0 }?.let { T.num(it, "mm", 1) }, now.wind?.let { tr("vind", "wind") + " " + T.num(it, "m/s") }).joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = ink2)
+            Text(listOfNotNull(now.rain?.takeIf { it > 0 }?.let { Units().rain(it) }, now.wind?.let { tr("vind", "wind") + " " + Units().wind(it) }).joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = ink2)
         }
     }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
         hours.drop(1).filterIndexed { i, _ -> i % 2 == 0 }.take(6).forEach { h ->
-            val rain = h.rain?.takeIf { it > 0 }?.let { T.num(it, "mm", 1) }.orEmpty()
+            val rain = h.rain?.takeIf { it > 0 }?.let { Units().rain(it) }.orEmpty()
             Column(
                 Modifier.clearAndSetSemantics { contentDescription = "${hour(h.t)}: ${h.label}, ${degrees(h.temp)} $rain".trim() },
                 Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally,

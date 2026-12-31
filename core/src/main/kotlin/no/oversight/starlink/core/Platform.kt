@@ -26,6 +26,9 @@ fun decimals(v: Double, n: Int): String = String.format(locale, "%.${n}f", v)
 
 fun offsetMs(t: Long, zone: Zone = localZone): Long = zone.rules.getOffset(Instant.ofEpochMilli(t)).totalSeconds * 1000L
 
+/** Landskoden enheten er satt til, for eksempel «NO». Tom når den ikke er kjent. */
+fun deviceRegion(): String = Locale.getDefault().country.uppercase(Locale.ROOT)
+
 /** Om enheten skriver desimaler med komma. */
 fun usesComma() = DecimalFormatSymbols.getInstance().decimalSeparator == ','
 

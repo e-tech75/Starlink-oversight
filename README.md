@@ -20,7 +20,7 @@ Krever Android 8 eller nyere. I daglig bruk med en ekte antenne. Hver versjon te
 - **Antenne:** hindringskart, monteringshjelp, varsler, strøm og dataforbruk.
 - **Statistikk:** ping over tid og gjennom døgnet, oppetid dag for dag.
 - **Logg:** gi loggen navn, velg fiber eller Starlink og 1, 3 eller 7 døgn og start. Rapporten hentes samme sted, og to linjer kan sammenlignes.
-- **Vær:** varselet fra Meteorologisk institutt på Nå. Loggen sier fra når brudd eller lav fart falt sammen med sludd, våt snø, kraftig regn eller sterk vind. Gjelder ikke fiber.
+- **Vær:** varselet fra Meteorologisk institutt på Nå. Loggen sier fra når brudd eller lav fart falt sammen med sludd, våt snø, kraftig regn eller sterk vind. Gjelder ikke fiber. Dekker hele verden, i måleenhetene der enheten hører hjemme.
 - **Demo:** prøv alt uten antenne.
 - **Språk:** norsk og engelsk. Følger enheten til du velger selv under Innstillinger.
 

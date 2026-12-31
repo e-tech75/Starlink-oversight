@@ -466,13 +466,14 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         val p = settings.prefs
         val now = nowMs()
         // Er klokka stilt tilbake, skal ikke et gammelt tidspunkt stoppe varselet.
-        if (now < p.long("weather_next", 0).takeIf { it < now + 3 * Weather.HOUR }.let { it ?: 0 }) return@withLock
+        if (now < p.long("weather_next", 0).takeIf { it < now + 7 * Weather.HOUR }.let { it ?: 0 }) return@withLock
         try {
+            // Svaret sier hvor lenge det gjelder. Utenfor Norden er det flere timer.
             val r = withContext(io) { Met.get(place, p.string("weather_modified")) }
             withContext(single) {
                 if (settings.place != place) return@withContext // slått av eller flyttet imens
                 r.hours.filter { it.t >= Weather.hour(now) }.forEach(realDb::add)
-                p.put("weather_next", minOf(maxOf(r.expires, now + 30 * 60_000L) + (0..300_000L).random(), now + 2 * Weather.HOUR))
+                p.put("weather_next", minOf(maxOf(r.expires, now + 30 * 60_000L) + (0..300_000L).random(), now + 6 * Weather.HOUR))
                 r.modified?.let { p.put("weather_modified", it) } ?: p.remove("weather_modified")
             }
             _live.update { it.copy(weatherError = null, rev = it.rev + 1) }

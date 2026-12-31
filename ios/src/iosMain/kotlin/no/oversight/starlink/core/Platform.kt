@@ -3,6 +3,7 @@ package no.oversight.starlink.core
 import platform.Foundation.NSDate
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSLocale
+import platform.Foundation.NSLocaleCountryCode
 import platform.Foundation.NSLocaleDecimalSeparator
 import platform.Foundation.NSNumber
 import platform.Foundation.NSNumberFormatter
@@ -50,6 +51,9 @@ fun decimals(v: Double, n: Int): String = NSNumberFormatter().run {
 }
 
 fun offsetMs(t: Long, zone: Zone = localZone): Long = zone.secondsFromGMTForDate(date(t)) * 1000L
+
+/** Landskoden enheten er satt til, for eksempel «NO». Tom når den ikke er kjent. */
+fun deviceRegion(): String = (NSLocale.currentLocale.objectForKey(NSLocaleCountryCode) as? String)?.uppercase() ?: ""
 
 /** Om enheten skriver desimaler med komma. */
 fun usesComma() = NSLocale.currentLocale.objectForKey(NSLocaleDecimalSeparator) == ","

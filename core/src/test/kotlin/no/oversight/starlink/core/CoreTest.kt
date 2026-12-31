@@ -186,6 +186,16 @@ class CoreTest {
         assertTrue("60.0,Hindring i sikten," in Text.csv(oo, ZoneOffset.UTC, comma = false))
     }
 
+    @Test fun `været vises i enhetene der brukeren bor`() {
+        fun all(r: String) = Units(r).run { listOf(temp(-0.4f), temp(20f), rain(3f), wind(10f)) }
+        assertEquals(listOf("0°", "20°", "3,0 mm", "10 m/s"), all("NO"))
+        english {
+            assertEquals(listOf("31°", "68°", "0.12 in", "22 mph"), all("US"))
+            assertEquals(listOf("0°", "20°", "3.0 mm", "22 mph"), all("GB"))
+            assertEquals(listOf("0°", "20°", "3.0 mm", "36 km/h"), all("DE"))
+        }
+    }
+
     private fun <T> english(f: () -> T): T { Lang.english = true; try { return f() } finally { Lang.english = false } }
 
     @Test fun `alt i kjernen finnes på engelsk`() {
