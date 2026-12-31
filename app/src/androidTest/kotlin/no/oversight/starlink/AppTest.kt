@@ -219,7 +219,7 @@ class AppTest {
         open("Antenne")
         rule.waitUntilAtLeastOneExists(hasContentDescription("Himmelen over antennen", substring = true), 10_000)
         shot("kuppel-antenne")
-        if (rule.activity.resources.configuration.screenWidthDp >= 1200) for (n in listOf(hasContentDescription("Himmelen over antennen", substring = true), hasContentDescription("Kart over sikten fra antennen"), hasText("Avvik på himmelen"), hasText("Om antennen"), hasText("GB per dag", substring = true))) {
+        if (rule.activity.resources.configuration.screenWidthDp >= 1200) for (n in listOf(hasContentDescription("Himmelen over antennen", substring = true), hasContentDescription("Kart over sikten fra antennen"), hasText("Mest hindret mot nordvest", substring = true), hasText("Ikke kartlagt"), hasText("Avvik på himmelen"), hasText("Om antennen"), hasText("GB per dag", substring = true))) {
             val f = rule.onNode(n).assertIsDisplayed().fetchSemanticsNode()
             assertTrue("Kuttet: ${f.boundsInRoot} ${f.size}", f.boundsInRoot.height >= f.size.height - 2)
             assertTrue("For liten: ${f.size}", f.size.height > 20)

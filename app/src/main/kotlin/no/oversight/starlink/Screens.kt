@@ -89,6 +89,8 @@ import no.oversight.starlink.core.Weather
 import no.oversight.starlink.core.weatherNotes
 import no.oversight.starlink.core.alignment
 import no.oversight.starlink.core.blockedToward
+import no.oversight.starlink.core.dome
+import no.oversight.starlink.core.obstacle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -312,7 +314,7 @@ private fun SkyHelp(sky: ObstructionMap, dish: DishStatus, map: Boolean = false)
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DomeNote(sky, dish)
-                if (map) Note(tr("Kartet viser det samme sett rett ovenfra. Tomt er ikke målt.", "The map shows the same from straight above. Blank is not measured.") + if (sky.northUp) "" else tr(" Antennen oppgir ikke hvor nord er i dette kartet.", " The dish does not say where north is on this map."))
+                if (map) Note(tr("Himmelkartet viser det samme sett rett ovenfra, med nord øverst. Midten er rett opp, og ringene er 60° og 30° over horisonten. Det lyse feltet er dit antennen peker. Grått er ikke kartlagt, og noe av himmelen lavt bak antennen kan forbli grått.", "The sky map shows the same from straight above, with north at the top. The centre is straight up, and the rings are 60° and 30° above the horizon. The bright area is where the dish points. Grey is not mapped, and some of the sky low behind the dish may stay grey.") + if (sky.northUp) "" else tr(" Antennen oppgir ikke hvor nord er i dette kartet.", " The dish does not say where north is on this map."))
                 if (dish.obstructionValidS < MAPPED) Note(tr("Kuppelen fylles ut mens antennen kartlegger himmelen. Vent til minst tolv timer før du konkluderer.", "The dome fills in while the dish maps the sky. Wait at least twelve hours before you conclude."))
             }
         },
@@ -411,8 +413,18 @@ fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) = BoxWithConstraints(Mod
             l.map?.let {
                 // Kuppelen og kartet deler plassen som er igjen likt.
                 SkyDome(it, d, l.dishFresh, if (tight) Modifier.weight(1f) else Modifier, tight)
-                Text(tr("Kartet sett rett ovenfra", "The map seen from straight above"), fontWeight = FontWeight.Medium)
-                if (tight) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { SkyMap(it, Modifier) } else SkyMap(it)
+                Text(tr("Himmelkart", "Sky map"), fontWeight = FontWeight.Medium)
+                val far = remember(it, Lang.english) { it.obstacle() }
+                Note(
+                    when {
+                        far != null -> tr("Mest hindret mot ${far.side}, rundt ${far.height}° over horisonten.", "Mostly obstructed to the ${far.side}, about ${far.height}° above the horizon.")
+                        remember(it) { it.dome().any { p -> p.blocked } } -> tr("Hindringer er vist i rødt.", "Obstructions are shown in red.")
+                        d.obstructionValidS < MAPPED -> tr("Ingen hindringer funnet så langt.", "No obstructions found so far.")
+                        else -> tr("Fri sikt der antennen har målt.", "Clear view wherever the dish has measured.")
+                    }
+                )
+                if (tight) Box(Modifier.weight(1.1f).fillMaxWidth(), Alignment.Center) { SkyMap(it, d, l.dishFresh, Modifier) } else SkyMap(it, d, l.dishFresh)
+                SkyKey()
             } ?: Note(tr("Kartet er ikke hentet ennå.", "The map has not been fetched yet."))
         }
 

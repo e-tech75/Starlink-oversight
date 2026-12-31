@@ -5,9 +5,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,6 +19,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +32,7 @@ import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +47,7 @@ import no.oversight.starlink.core.ObstructionMap
 import no.oversight.starlink.core.SkyPoint
 import no.oversight.starlink.core.alignment
 import no.oversight.starlink.core.dome
+import no.oversight.starlink.core.flat
 import no.oversight.starlink.core.skyVector
 import no.oversight.starlink.core.tr
 import kotlin.math.PI
@@ -71,6 +78,7 @@ fun SkyDome(map: ObstructionMap, dish: DishStatus, live: Boolean, modifier: Modi
     val tm = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelMedium
     val sky = remember(map) { map.dome() }
+    val blank = remember(map) { map.dome(3, false) }
     var yaw by remember { mutableFloatStateOf(-0.5f) }
     var clock by remember { mutableFloatStateOf(0f) }
     var held by remember { mutableStateOf(false) }
@@ -108,6 +116,7 @@ fun SkyDome(map: ObstructionMap, dish: DishStatus, live: Boolean, modifier: Modi
         val aim = if (map.northUp && dish.azimuth != null && dish.elevation != null) skyVector(dish.azimuth!!, dish.elevation!!) else SkyPoint(0f, 0f, 1f, false)
         val want = if (map.northUp && dish.alignment()?.good == false) skyVector(dish.wantAzimuth!!, dish.wantElevation!!) else null
 
+        unmapped(v, blank, c)
         points(v, sky, false, grow.value, c)
         val beam = if (!live || dish.outage != null || dish.obstructedNow) c.critical else c.series
         beam(v, aim, beam, if (live && dish.outage == null) clock else null)
@@ -130,13 +139,21 @@ private fun DrawScope.ground(v: View3, c: Tokens) {
 
 private inline fun DrawScope.compass(v: View3, c: Tokens, text: (String, Offset, Color) -> Unit) {
     val names = listOf(tr("N", "N"), tr("Ø", "E"), tr("S", "S"), tr("V", "W"))
+    for (i in 0 until 36) {
+        val a = i * PI.toFloat() / 18
+        drawLine(c.ink2.copy(alpha = 0.6f), v.at(sin(a), cos(a), 0f), v.at(sin(a) * 1.035f, cos(a) * 1.035f, 0f), 1.dp.toPx())
+    }
     names.forEachIndexed { i, n ->
         val x = listOf(0f, 1f, 0f, -1f)[i]
         val y = listOf(1f, 0f, -1f, 0f)[i]
         drawLine(c.grid, v.at(0f, 0f, 0f), v.at(x, y, 0f), 1.dp.toPx())
-        text(n, v.at(x * 1.1f, y * 1.1f, 0f), if (i == 0) c.series else c.ink2)
+        text(n, v.at(x * 1.12f, y * 1.12f, 0f), if (i == 0) c.series else c.ink2)
     }
 }
+
+/** Himmelen antennen ikke har målt ennå. */
+private fun DrawScope.unmapped(v: View3, sky: List<SkyPoint>, c: Tokens) =
+    drawPoints(sky.map { v.at(it.x, it.y, it.z) }, PointMode.Points, c.ink2.copy(alpha = 0.20f), 1.8.dp.toPx() * v.r / 140.dp.toPx(), StrokeCap.Round)
 
 /** Punktene på bakre eller fremre halvdel. De tennes fra horisonten og oppover. */
 private fun DrawScope.points(v: View3, sky: List<SkyPoint>, front: Boolean, grow: Float, c: Tokens) {
@@ -168,17 +185,23 @@ private fun DrawScope.beam(v: View3, aim: SkyPoint, col: Color, clock: Float?) {
     }
 }
 
+/** Antennen som en flat plate på et stativ, vendt dit den virkelig peker. */
 private fun DrawScope.dishIcon(v: View3, aim: SkyPoint, c: Tokens) {
-    drawLine(c.ink2, v.at(0f, 0f, 0f), v.at(0f, 0f, 0.07f), 3.dp.toPx(), StrokeCap.Round)
-    val plate = Path()
-    for (i in 0 until 32) {
-        val o = tangent(aim, i / 32f)
-        val p = v.at(o[0] * 0.12f + aim.x * 0.02f, o[1] * 0.12f + aim.y * 0.02f, o[2] * 0.12f + 0.07f + aim.z * 0.02f)
-        if (i == 0) plate.moveTo(p.x, p.y) else plate.lineTo(p.x, p.y)
+    drawOval(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent), v.mid, v.r * 0.26f), Offset(v.mid.x - v.r * 0.26f, v.mid.y - v.r * 0.11f), Size(v.r * 0.52f, v.r * 0.22f))
+    drawLine(c.ink2, v.at(0f, 0f, 0f), v.at(0f, 0f, 0.09f), 3.dp.toPx(), StrokeCap.Round)
+    val across = tangent(aim, 0f)
+    val along = tangent(aim, 0.25f)
+    fun corner(a: Float, b: Float, deep: Float): Offset {
+        val o = FloatArray(3) { across[it] * a * 0.115f + along[it] * b * 0.175f }
+        return v.at(o[0] - aim.x * deep, o[1] - aim.y * deep, o[2] - aim.z * deep + 0.10f)
     }
-    plate.close()
-    drawPath(plate, Color.White)
-    drawPath(plate, c.series, style = Stroke(1.5.dp.toPx()))
+    fun plate(deep: Float) = Path().apply {
+        listOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f).forEachIndexed { i, (a, b) -> corner(a, b, deep).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
+        close()
+    }
+    val back = lerp(Color.White, Color(0xFF5A6B85), 0.8f)
+    if (v.front(aim.x, aim.y, aim.z)) { drawPath(plate(0.02f), back); drawPath(plate(0f), Color.White) }
+    else { drawPath(plate(0f), Color.White); drawPath(plate(0.02f), back) }
 }
 
 private fun DrawScope.glass(v: View3, c: Tokens) {
@@ -217,4 +240,73 @@ private fun ringPoint(v: View3, d: SkyPoint, half: Float, far: Float, part: Floa
 private fun ring(v: View3, d: SkyPoint, half: Float, far: Float) = Path().apply {
     for (i in 0 until 48) ringPoint(v, d, half, far, i / 48f).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) }
     close()
+}
+
+/**
+ * Himmelen lagt flatt, som på en radarskjerm: rett opp i midten og lavt på himmelen ytterst.
+ * Fri sikt er dempet, så hindringer og retningen til antennen trer fram.
+ */
+@Composable
+fun SkyMap(map: ObstructionMap, dish: DishStatus, live: Boolean, modifier: Modifier = Modifier.fillMaxWidth()) {
+    val c = LocalTokens.current
+    val tm = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelMedium
+    val sky = remember(map) { map.dome(3).map { it.flat() to it.blocked } }
+    val blank = remember(map) { map.dome(3, false).map { it.flat() } }
+    Canvas(modifier.aspectRatio(1f).semantics { contentDescription = tr("Kart over sikten fra antennen", "Map of the dish's view of the sky") }) {
+        val mid = Offset(size.width / 2, size.height / 2)
+        val r = size.minDimension / 2 - 22.dp.toPx()
+        fun at(x: Float, y: Float) = Offset(mid.x + x * r, mid.y - y * r)
+        fun at(p: SkyPoint) = p.flat().let { (x, y) -> at(x, y) }
+        fun text(s: String, p: Offset, col: Color) = tm.measure(s, style).let { drawText(it, col, Offset(p.x - it.size.width / 2f, p.y - it.size.height / 2f)) }
+        val dot = r / 41 * 1.15f // prikkene ligger r / 20 fra hverandre, og skal ha luft mellom seg
+
+        drawCircle(Brush.radialGradient(listOf(c.series.copy(alpha = 0.22f), c.series.copy(alpha = 0.05f)), mid, r), r, mid)
+        for ((x, y) in listOf(1f to 0f, 0f to 1f)) drawLine(c.grid, at(-x, -y), at(x, y), 1.dp.toPx())
+        drawPoints(blank.map { (x, y) -> at(x, y) }, PointMode.Points, c.ink2.copy(alpha = 0.22f), dot * 0.8f, StrokeCap.Round)
+        drawPoints(sky.filter { !it.second }.map { (p, _) -> at(p.first, p.second) }, PointMode.Points, c.series.copy(alpha = 0.55f), dot, StrokeCap.Round)
+        for (e in listOf(30f, 60f)) drawCircle(c.ink2.copy(alpha = 0.45f), r * (90 - e) / 80, mid, style = Stroke(1.dp.toPx()))
+        drawCircle(c.series.copy(alpha = 0.7f), r, mid, style = Stroke(1.5.dp.toPx()))
+
+        // Uten nord følger kartet antennen selv, så da peker den midt i kartet.
+        val aim = if (map.northUp && dish.azimuth != null && dish.elevation != null) skyVector(dish.azimuth!!, dish.elevation!!) else SkyPoint(0f, 0f, 1f, false)
+        val want = if (map.northUp && dish.alignment()?.good == false) skyVector(dish.wantAzimuth!!, dish.wantElevation!!) else null
+        fun ring(d: SkyPoint) = Path().apply {
+            for (i in 0 until 64) {
+                val o = tangent(d, i / 64f)
+                val p = at(SkyPoint(d.x * cos(BEAM) + o[0] * sin(BEAM), d.y * cos(BEAM) + o[1] * sin(BEAM), d.z * cos(BEAM) + o[2] * sin(BEAM), false))
+                if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+            }
+            close()
+        }
+        val col = if (!live || dish.outage != null || dish.obstructedNow) c.critical else c.series
+        drawPath(ring(aim), Brush.radialGradient(listOf(col.copy(alpha = 0.75f), col.copy(alpha = 0.25f)), at(aim), r * 0.2f))
+        drawPath(ring(aim), c.ink, style = Stroke(1.5.dp.toPx()))
+        drawCircle(c.ink, 3.dp.toPx(), at(aim))
+        want?.let { drawPath(ring(it), c.ink, style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))) }
+
+        val bad = sky.filter { it.second }.map { (p, _) -> at(p.first, p.second) }
+        drawPoints(bad, PointMode.Points, c.critical.copy(alpha = 0.18f), dot * 4, StrokeCap.Round)
+        drawPoints(bad, PointMode.Points, c.critical, dot * 1.5f, StrokeCap.Round)
+
+        // Høyden over horisonten står mot sørøst, der den sjelden dekker noe.
+        for (e in listOf(30, 60)) ((90 - e) / 80f * 0.7071f).let { text("$e°", at(it, -it), c.ink) }
+        if (map.northUp) {
+            for (i in 0 until 36) (i * PI.toFloat() / 18).let { a -> drawLine(c.ink2.copy(alpha = 0.6f), at(sin(a) * 1.01f, cos(a) * 1.01f), at(sin(a) * 1.05f, cos(a) * 1.05f), 1.dp.toPx()) }
+            val far = 1 + 13.dp.toPx() / r
+            text("N", at(0f, far), c.series); text("S", at(0f, -far), c.ink2)
+            text(tr("Ø", "E"), at(far, 0f), c.ink2); text(tr("V", "W"), at(-far, 0f), c.ink2)
+        }
+    }
+}
+
+/** Hva fargene på kuppelen og kartet betyr. */
+@Composable
+fun SkyKey() = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+    val c = LocalTokens.current
+    for ((col, name) in listOf(c.ink2.copy(alpha = 0.45f) to tr("Ikke kartlagt", "Not mapped"), c.series to tr("Fri sikt", "Clear"), c.critical to tr("Hindret", "Obstructed")))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Canvas(Modifier.size(9.dp)) { drawCircle(col) }
+            Text(name, style = MaterialTheme.typography.labelMedium, color = c.ink2)
+        }
 }

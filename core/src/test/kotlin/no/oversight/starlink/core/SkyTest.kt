@@ -31,6 +31,26 @@ class SkyTest {
         assertTrue(ObstructionMap(n, n, FloatArray(n * n) { -1f }, true).dome().isEmpty())
     }
 
+    @Test fun `hindringens høyde og plass på kartet`() {
+        // Kartet går fra rett opp i midten til ti grader over horisonten i kanten.
+        val o = map { x, y -> x in 8f..12f && y in -2f..2f }.obstacle()!!
+        assertEquals("øst", o.side)
+        assertTrue(o.height in 47..53, "${o.height}")
+        val (x, y) = o.at.flat()
+        assertTrue(x in 0.45f..0.55f && kotlin.math.abs(y) < 0.05f)
+        assertEquals(0f, skyVector(0f, 90f).flat().second, 0.001f)
+        assertEquals(1f, skyVector(0f, 10f).flat().second, 0.001f)
+        // En enkelt prikk lavt i vest skal ikke flytte høyden.
+        val stray = map { a, b -> (a in 8f..12f && b in -2f..2f) || (a < -18f && b in 0f..1f) }.obstacle()!!
+        assertEquals(o.height, stray.height)
+    }
+
+    @Test fun `det som ikke er målt, holdes for seg`() {
+        val half = ObstructionMap(n, n, FloatArray(n * n) { if (it / n < n / 2) 1f else -1f }, true)
+        assertTrue(half.dome().isNotEmpty() && half.dome().all { it.y > 0 })
+        assertTrue(half.dome(mapped = false).isNotEmpty() && half.dome(mapped = false).all { it.y < 0 && !it.blocked })
+    }
+
     @Test fun `retningsvektor`() {
         val v = skyVector(90f, 0f)
         assertTrue(v.x > 0.99f && kotlin.math.abs(v.y) < 0.01f && kotlin.math.abs(v.z) < 0.01f)

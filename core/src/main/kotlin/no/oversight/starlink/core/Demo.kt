@@ -39,9 +39,9 @@ class DemoDish(private val now: () -> Long = System::currentTimeMillis) : DishSo
         val cells = FloatArray(n * n) { i ->
             val dx = i % n - mid
             val dy = i / n - mid
-            val r = hypot(dx, dy)
+            val r = hypot(dx, dy + 8) // antennen heller mot nord, så lavt i sør blir ikke målt
             val tree = hypot(dx + 38 * cos(PI / 5).toFloat(), dy + 38 * sin(PI / 5).toFloat())
-            when { r > 56 -> -1f; tree < 11 -> 0f; else -> 1f }
+            when { r > 53 -> -1f; tree < 11 -> 0f; else -> 1f }
         }
         return ObstructionMap(n, n, cells, true)
     }
