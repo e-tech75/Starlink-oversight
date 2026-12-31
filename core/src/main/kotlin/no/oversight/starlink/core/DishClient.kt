@@ -7,17 +7,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.IOException
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
-
-interface DishSource {
-    /** Kaster IOException når antennen ikke svarer. */
-    fun status(): DishStatus
-    fun history(): DishHistory
-    fun map(): ObstructionMap?
-}
 
 /**
  * Leser antennen over det lokale gRPC-grensesnittet. Appen kan bare stille de tre spørsmålene under,
@@ -42,7 +34,7 @@ class DishClient(
     override fun history() = DishParser.history(ask(GET_HISTORY), now()) ?: throw IOException("uventet svar fra antennen")
     override fun map() = DishParser.map(ask(GET_MAP))
 
-    fun close() {
+    override fun close() {
         http.dispatcher.executorService.shutdown()
         http.connectionPool.evictAll()
     }

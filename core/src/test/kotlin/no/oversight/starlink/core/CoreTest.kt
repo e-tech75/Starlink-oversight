@@ -177,11 +177,23 @@ class CoreTest {
         assertEquals(listOf(LineKind.STARLINK, LineKind.FIBER, LineKind.OTHER), listOf(LineLog("Hytta", 0, 0, 1f), LineLog("test1fiber", 0, 0), LineLog("Dagens linje", 0, 0)).map { it.kind })
         assertTrue("Oppetid: 99,00 %" in txt, txt)
         assertTrue("Utarbeidet av" !in txt)
+        assertTrue("stikkprøve" !in txt)
+        for ((n, word) in listOf(1 to "1 stikkprøve mens", 12 to "12 stikkprøver mens")) assertTrue(word in Text.report(s.copy(checks = n), LineLog("Fiber", t0, t0), "", ZoneOffset.UTC))
         assertEquals(Grade.NONE, Summary.of(t0, t0 + 1, emptyList(), emptyList(), emptyList()).verdict(null))
         assertEquals("99,99 %", Text.uptime(99.996f))
         assertEquals(5, Text.csv(oo).trim().lines().size)
         assertTrue("60,0;Hindring i sikten;" in Text.csv(oo, ZoneOffset.UTC, comma = true))
         assertTrue("60.0,Hindring i sikten," in Text.csv(oo, ZoneOffset.UTC, comma = false))
+    }
+
+    @Test fun `været vises i enhetene der brukeren bor`() {
+        fun all(r: String) = Units(r).run { listOf(temp(-0.4f), temp(20f), rain(3f), wind(10f)) }
+        assertEquals(listOf("0°", "20°", "3,0 mm", "10 m/s"), all("NO"))
+        english {
+            assertEquals(listOf("31°", "68°", "0.12 in", "22 mph"), all("US"))
+            assertEquals(listOf("0°", "20°", "3.0 mm", "22 mph"), all("GB"))
+            assertEquals(listOf("0°", "20°", "3.0 mm", "36 km/h"), all("DE"))
+        }
     }
 
     private fun <T> english(f: () -> T): T { Lang.english = true; try { return f() } finally { Lang.english = false } }
@@ -196,7 +208,7 @@ class CoreTest {
         for (t in no + en) if (t in DishReason.entries.map { it.text } || t in Cause.entries.map { it.title }) assertTrue(',' !in t && ';' !in t, t)
         val d = DemoDish.seed(now)
         val s = Summary.of(now - 7 * 86_400_000L, now, d.minutes, d.outages, d.speeds)
-        val txt = english { Text.report(s, LineLog("Starlink", 0, 0, 0.7f, "rev4"), "", ZoneOffset.UTC) + Text.compare(LineLog("Fiber", 0, 0) to s, LineLog("Starlink", 0, 0, 0.7f) to s) + Text.csv(d.outages) }
+        val txt = english { Text.report(s.copy(checks = 3), LineLog("Starlink", 0, 0, 0.7f, "rev4"), "", ZoneOffset.UTC) + Text.compare(LineLog("Fiber", 0, 0) to s, LineLog("Starlink", 0, 0, 0.7f) to s) + Text.csv(d.outages) }
         assertTrue(txt.none { it in "æøåÆØÅ" }, txt)
         assertTrue("Uptime: 99." in txt && "Verdict: Good" in txt, txt)
     }

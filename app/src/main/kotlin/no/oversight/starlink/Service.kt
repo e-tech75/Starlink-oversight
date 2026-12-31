@@ -34,7 +34,7 @@ import no.oversight.starlink.core.mid
 import no.oversight.starlink.core.tr
 
 class OversightApp : Application() {
-    val monitor by lazy { Monitor(this, Settings(this), LanWatcher(this), Alerts(this)) }
+    val monitor by lazy { Monitor({ Sql(this, it) }, Settings(this), LanWatcher(this), Alerts(this)) { Place.find(this) } }
 
     override fun onCreate() {
         super.onCreate()

@@ -2,6 +2,8 @@
 
 Måler internettlinja hjemme, enten du har fiber eller Starlink, viser hvor feilen ligger, og lager en rapport der to linjer kan
 sammenlignes. Med Starlink leser appen også antennen. Android-app for telefon og nettbrett.
+En utgave for iPhone og iPad er under arbeid, og ligger ikke i App Store ennå.
+iOS stopper apper i bakgrunnen, så der går målingen fast bare mens appen er framme. Ellers tas korte stikkprøver når iOS slipper til.
 
 Uavhengig av SpaceX. Starlink er et varemerke for SpaceX.
 
@@ -9,7 +11,7 @@ Uavhengig av SpaceX. Starlink er et varemerke for SpaceX.
 
 Last ned nyeste APK under [Releases](../../releases/latest), åpne fila på enheten, og tillat installasjon når Android spør.
 Etter det oppdaterer du fra info-knappen i appen.
-Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mot en ekte antenne ennå.
+Krever Android 8 eller nyere. I daglig bruk med en ekte antenne. Hver versjon testes i emulator mot en simulert antenne.
 
 ## Funksjoner
 
@@ -18,7 +20,7 @@ Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mo
 - **Antenne:** hindringskart, monteringshjelp, varsler, strøm og dataforbruk.
 - **Statistikk:** ping over tid og gjennom døgnet, oppetid dag for dag.
 - **Logg:** gi loggen navn, velg fiber eller Starlink og 1, 3 eller 7 døgn og start. Rapporten hentes samme sted, og to linjer kan sammenlignes.
-- **Vær:** varselet fra Meteorologisk institutt på Nå. Loggen sier fra når brudd eller lav fart falt sammen med sludd, våt snø, kraftig regn eller sterk vind. Gjelder ikke fiber.
+- **Vær:** varselet fra Meteorologisk institutt på Nå. Loggen sier fra når brudd eller lav fart falt sammen med sludd, våt snø, kraftig regn eller sterk vind. Gjelder ikke fiber. Dekker hele verden, i måleenhetene der enheten hører hjemme.
 - **Demo:** prøv alt uten antenne.
 - **Språk:** norsk og engelsk. Følger enheten til du velger selv under Innstillinger.
 
@@ -42,6 +44,13 @@ gradle :app:assembleRelease
 
 Med en `keystore.properties` i rotmappa (`storeFile`, `storePassword`, `keyAlias`) signeres appen med egen nøkkel.
 Oppdateringer må signeres med samme nøkkel. Nøkkelen skal aldri legges i repoet.
+
+iOS-appen ligger i `ios/`, og deler måling og skjermer med Android (`core/src/shared` og `app/src/shared`).
+Den krever Mac med Xcode, og bygges i GitHub Actions:
+
+```
+xcodebuild build -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO
+```
 
 Merge til `main` tester, signerer og publiserer `v0.2.<byggenummer>` under Releases.
 

@@ -1,0 +1,2 @@
+"NSLocalNetworkUsageDescription" = "Line Oversight måler forbindelsen til ruteren og leser antennen på 192.168.100.1.";
+"NSLocationWhenInUseUsageDescription" = "Omtrentlig posisjon leses én gang, for å vise værvarselet som kan påvirke antennen.";

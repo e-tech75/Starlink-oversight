@@ -8,6 +8,9 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+// Delt kode ligger i src/shared, og bygges også av :ios. Det som er bundet til Java, ligger i src/main.
+kotlin.sourceSets["main"].kotlin.srcDir("src/shared/kotlin")
+
 dependencies {
     api(libs.okhttp)
     testImplementation(kotlin("test"))

@@ -27,9 +27,6 @@ import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-/** Hjemmenettet. Alle målinger bindes hit, ellers ville telefonen brukt mobilnettet når Starlink er nede. */
-data class Lan(val net: Network, val gateway: String?, val wifi: Boolean, val rssi: Int?, val linkMbps: Int?)
-
 class LanWatcher(context: Context) {
     val lan = MutableStateFlow<Lan?>(null)
     private val cm = context.getSystemService(ConnectivityManager::class.java)
