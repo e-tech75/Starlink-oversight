@@ -5,7 +5,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -19,6 +18,7 @@ import platform.CoreLocation.CLLocationManagerDelegateProtocol
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedAlways
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedWhenInUse
 import platform.CoreLocation.kCLAuthorizationStatusNotDetermined
+import platform.CoreLocation.kCLErrorDenied
 import platform.CoreLocation.kCLLocationAccuracyKilometer
 import platform.Foundation.NSData
 import platform.Foundation.NSDateFormatter
@@ -110,7 +110,8 @@ object Place {
             (didUpdateLocations.lastOrNull() as? CLLocation)?.coordinate?.useContents { here?.complete(roundPlace(latitude, longitude)) }
         }
 
-        override fun locationManager(manager: CLLocationManager, didFailWithError: NSError) { here?.complete(null) }
+        // iOS leter videre etter de fleste feil. Er tilgangen trukket tilbake, er det ingenting å vente på.
+        override fun locationManager(manager: CLLocationManager, didFailWithError: NSError) { if (didFailWithError.code == kCLErrorDenied) here?.complete(null) }
     }
 
     private val listener = Listener() // holdes i live her, for iOS gjør det ikke
@@ -130,17 +131,14 @@ object Place {
 
     suspend fun find(): String? = withContext(Dispatchers.Main) {
         if (!allowed) return@withContext null
-        // iOS kan svare at posisjonen ikke er klar ennå, særlig rett etter at brukeren har sagt ja.
-        withTimeoutOrNull(30_000) {
-            var place: String? = null
-            while (place == null) {
-                val h = CompletableDeferred<String?>()
-                listener.here = h
-                manager.requestLocation()
-                place = h.await()
-                if (place == null) delay(2_000)
-            }
-            place
+        // Lytter til den første posisjonen kommer. Ett enkelt spørsmål kan bli stående uten svar rett etter at brukeren har sagt ja.
+        val h = CompletableDeferred<String?>()
+        listener.here = h
+        manager.startUpdatingLocation()
+        try {
+            withTimeoutOrNull(30_000) { h.await() } ?: manager.location?.coordinate?.useContents { roundPlace(latitude, longitude) }
+        } finally {
+            manager.stopUpdatingLocation()
         }
     }
 }
