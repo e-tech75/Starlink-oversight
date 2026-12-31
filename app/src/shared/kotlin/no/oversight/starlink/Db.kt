@@ -1,5 +1,6 @@
 package no.oversight.starlink
 
+import no.oversight.starlink.core.nowMs
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.Day
 import no.oversight.starlink.core.DishOutage
@@ -91,6 +92,7 @@ class Db(private val sql: Sql) {
     fun add(w: Weather) = sql.exec("INSERT OR REPLACE INTO weather VALUES(?,?,?,?,?)", w.t, w.temp, w.rain, w.wind, w.symbol)
 
     /** Timene som rører ved tidsrommet, også den som alt var i gang. */
+    fun weatherNow() = nowMs().let { weather(it, it) }.firstOrNull()
     fun weather(from: Long, to: Long) = sql.query("SELECT t,temp,rain,wind,symbol FROM weather WHERE t>? AND t<=? ORDER BY t", from - Weather.HOUR, to) { Weather(it.long(0), it.float(1), it.float(2), it.float(3), it.text(4)) }
 
     fun addUsage(day: Day, down: Long, up: Long) {

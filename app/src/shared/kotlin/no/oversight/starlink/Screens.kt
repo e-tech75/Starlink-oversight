@@ -71,6 +71,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import no.oversight.starlink.core.DishAlert
+import no.oversight.starlink.core.explain
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.Day
 import no.oversight.starlink.core.DishReason
@@ -397,6 +399,7 @@ fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
 fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val d = l.dish
     val usage by dbState(m, l.rev, l.demo, emptyList<Usage>()) { it.usage(14) }
+    val weather by dbState(m, l.rev, l.demo, null as Weather?) { it.weatherNow() }
     if (d == null) {
         Cards(pad) { card(tr("Ingen antenne funnet", "No dish found"), full = true) {
                 Note(tr("Koble enheten til Wi-Fi på Starlink-ruteren. Appen leser antennen på 192.168.100.1, uten innlogging, og kan ikke endre noe på den.", "Connect this device to the Starlink router's Wi-Fi. The app reads the dish at 192.168.100.1 without logging in, and cannot change anything on it."))
@@ -452,12 +455,15 @@ fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) = BoxWithConstraints(Mod
             if (d.alerts.isEmpty() && d.blocked == null) Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(Grade.GOOD); Text(tr("  Ingen varsler fra antennen", "  No alerts from the dish")) }
             d.blocked?.let { Fact(tr("Linja er sperret", "The line is blocked"), it.text, Grade.BAD) }
             d.alerts.forEach {
-                Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(if (it.serious) Grade.OK else Grade.NONE); Text("  ${it.title}", fontWeight = FontWeight.Medium) }
-                Note(it.advice)
+                val (name, help) = it.explain(weather)
+                Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(if (it.serious && name == it.names) Grade.OK else Grade.NONE); Text("  ${name.text}", fontWeight = FontWeight.Medium) }
+                Note(help.text)
             }
             HorizontalDivider()
             d.gpsOk?.let { Fact("GPS", if (it) "${d.gpsSats ?: 0} ${tr("satellitter", "satellites")}" else tr("ikke funnet", "not found"), if (it) Grade.GOOD else Grade.OK) }
-            if (d.signalLow) Fact("Signal", tr("svakt", "weak"), Grade.OK) else d.signalOk?.let { Fact("Signal", if (it) tr("normalt", "normal") else tr("under det normale", "below normal"), if (it) Grade.GOOD else Grade.OK) }
+            if (d.signalLow) Fact("Signal", tr("svakt", "weak"), Grade.OK)
+            else if (DishAlert.LOW_SIGNAL in d.alerts) Fact("Signal", tr("svakere enn ventet", "weaker than expected"), Grade.OK)
+            else d.signalOk?.let { Fact("Signal", if (it) tr("normalt", "normal") else tr("under det normale", "below normal"), if (it) Grade.GOOD else Grade.OK) }
             d.ethernetMbps?.let { Fact(tr("Kabel til ruter", "Cable to router"), "$it Mbit/s", if (it >= 1000) Grade.GOOD else Grade.OK) }
             d.uptimeS?.let { Fact(tr("På siden sist omstart", "Up since last restart"), T.duration(it * 1000)) }
             d.bootReason?.let { Fact(tr("Sist startet på grunn av", "Last restarted because of"), it.text) }
