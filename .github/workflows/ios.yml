@@ -37,7 +37,9 @@ jobs:
           cat dish.log; exit 1
       - name: Test det som er eget for iOS
         if: matrix.size == 'telefon'
-        run: gradle -Pios :ios:iosSimulatorArm64Test
+        run: |
+          udid=$(.github/scripts/simulator.sh "${{ matrix.device }}")
+          gradle -Pios -Psimulator="$udid" :ios:iosSimulatorArm64Test
       - name: Kjør appen
         if: ${{ !cancelled() }}
         run: .github/scripts/simulator.sh ${{ matrix.size }} "${{ matrix.device }}"

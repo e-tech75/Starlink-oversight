@@ -33,4 +33,9 @@ kotlin {
     }
 }
 
+// En simulator som er slått på, stoler på de vanlige sertifikatene. Det gjør ikke den Gradle ellers lager for hver kjøring.
+providers.gradleProperty("simulator").orNull?.let { id ->
+    tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach { standalone = false; device = id }
+}
+
 tasks.withType<AbstractTestTask>().configureEach { testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }

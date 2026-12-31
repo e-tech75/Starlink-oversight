@@ -176,6 +176,11 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         if (!want) { job?.cancel(); job = null }
     }
 
+    init {
+        // Demo kan være på uten at databasen er fylt, for eksempel når appen ble lukket mens den ble laget.
+        if (settings.demo) scope.launch(single) { if (demoDb.speeds(0, Long.MAX_VALUE).isEmpty()) { fillDemo(); changed() } }
+    }
+
     private fun restart() = lock.use {
         val old = job
         job = null
@@ -185,15 +190,17 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
 
     fun setEnglish(on: Boolean) { settings.english = on; alerts.channels(); _live.update { it.copy(speedError = null, weatherError = null) } }
 
+    private fun fillDemo() = DemoDish.seed(nowMs()).let {
+        demoDb.seed(it.minutes, it.outages, it.speeds, it.weather)
+        for (i in 0..6) demoDb.addUsage(Day.of(nowMs()) - i, (9 + i * 5 % 7) * 1_000_000_000L, (1 + i % 2) * 700_000_000L)
+    }
+
     fun setDemo(on: Boolean) {
         scope.launch {
             job?.let { it.cancel(); it.join() }
             withContext(single) {
                 settings.demo = on
-                if (on) DemoDish.seed(nowMs()).let {
-                    demoDb.seed(it.minutes, it.outages, it.speeds, it.weather)
-                    for (i in 0..6) demoDb.addUsage(Day.of(nowMs()) - i, (9 + i * 5 % 7) * 1_000_000_000L, (1 + i % 2) * 700_000_000L)
-                }
+                if (on) fillDemo()
             }
             _live.value = Live(demo = on, service = service, rev = _live.value.rev + 1)
             restart()

@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -67,6 +69,10 @@ private class View3(yaw: Float, val mid: Offset, val r: Float) {
     fun at(x: Float, y: Float, z: Float) = Offset(mid.x + r * (x * c - y * s), mid.y - r * (z * up + (x * s + y * c) * out))
     fun front(x: Float, y: Float, z: Float) = z * out - (x * s + y * c) * up > 0
 }
+
+/** Tekst midt på [at]. Fargen må ligge i stilen: iOS tegner den ellers svart av og til. */
+private fun DrawScope.letter(tm: TextMeasurer, s: String, style: TextStyle, at: Offset) =
+    tm.measure(s, style).let { drawText(it, topLeft = Offset(at.x - it.size.width / 2f, at.y - it.size.height / 2f)) }
 
 /**
  * Himmelen over antennen som en glasskuppel: fri sikt i blått, hindringer i rødt, og strålen dit antennen peker.
@@ -111,7 +117,7 @@ fun SkyDome(map: ObstructionMap, dish: DishStatus, live: Boolean, modifier: Modi
         val r = minOf(size.width / 2 - pad, (size.height - 1.5f * pad) / (1 + sin(TILT)))
         val v = View3(yaw, Offset(size.width / 2, pad * 0.5f + r + (size.height - 1.5f * pad - r * (1 + sin(TILT))) / 2), r)
         ground(v, c)
-        if (map.northUp) compass(v, c) { n, at, col -> tm.measure(n, style).let { drawText(it, col, Offset(at.x - it.size.width / 2f, at.y - it.size.height / 2f)) } }
+        if (map.northUp) compass(v, c) { n, at, col -> letter(tm, n, style.copy(color = col), at) }
         // Uten nord følger kartet antennen selv, så da står strålen midt i kuppelen.
         val aim = if (map.northUp && dish.azimuth != null && dish.elevation != null) skyVector(dish.azimuth!!, dish.elevation!!) else SkyPoint(0f, 0f, 1f, false)
         val want = if (map.northUp && dish.alignment()?.good == false) skyVector(dish.wantAzimuth!!, dish.wantElevation!!) else null
@@ -258,7 +264,7 @@ fun SkyMap(map: ObstructionMap, dish: DishStatus, live: Boolean, modifier: Modif
         val r = size.minDimension / 2 - 22.dp.toPx()
         fun at(x: Float, y: Float) = Offset(mid.x + x * r, mid.y - y * r)
         fun at(p: SkyPoint) = p.flat().let { (x, y) -> at(x, y) }
-        fun text(s: String, p: Offset, col: Color) = tm.measure(s, style).let { drawText(it, col, Offset(p.x - it.size.width / 2f, p.y - it.size.height / 2f)) }
+        fun text(s: String, p: Offset, col: Color) = letter(tm, s, style.copy(color = col), p)
         val dot = r / 41 * 1.15f // prikkene ligger r / 20 fra hverandre, og skal ha luft mellom seg
 
         drawCircle(Brush.radialGradient(listOf(c.series.copy(alpha = 0.22f), c.series.copy(alpha = 0.05f)), mid, r), r, mid)

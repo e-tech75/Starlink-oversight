@@ -45,12 +45,15 @@ final class AppTests: XCTestCase {
         XCTFail("Fant ikke siden «\(name)»\n\(app.debugDescription.prefix(6000))", line: line)
     }
 
-    /// Ruller til elementet er over menyen nederst.
+    /// Ruller til elementet står fritt mellom tittelen og menyen eller tastaturet. Drar i margen, så ingen felt eller grafer tar imot.
     private func reach(_ text: String, line: UInt = #line) {
-        for _ in 0..<8 {
-            let e = find(text)
-            if e.exists, e.frame.maxY < app.frame.height - 130, e.frame.minY > 60 { sleep(1); return } // rullingen må stå stille før trykket
-            app.swipeUp(velocity: .slow)
+        for _ in 0..<16 {
+            let e = find(text), keys = app.keyboards.firstMatch
+            let bottom = keys.exists ? keys.frame.minY - 60 : app.frame.height - (pad ? 40 : 130)
+            let above = e.exists && e.frame.minY < 130
+            if e.exists, !above, e.frame.maxY < bottom { sleep(1); return } // rullingen må stå stille før trykket
+            func at(_ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: y)) }
+            above ? at(0.3).press(forDuration: 0.05, thenDragTo: at(0.5)) : at(0.55).press(forDuration: 0.05, thenDragTo: at(0.25))
         }
         shot("feil-linje\(line)")
         XCTFail("Kom ikke fram til «\(text)»", line: line)
