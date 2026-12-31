@@ -5,6 +5,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -129,10 +130,18 @@ object Place {
 
     suspend fun find(): String? = withContext(Dispatchers.Main) {
         if (!allowed) return@withContext null
-        val h = CompletableDeferred<String?>()
-        listener.here = h
-        manager.requestLocation()
-        withTimeoutOrNull(20_000) { h.await() }
+        // iOS kan svare at posisjonen ikke er klar ennå, særlig rett etter at brukeren har sagt ja.
+        withTimeoutOrNull(30_000) {
+            var place: String? = null
+            while (place == null) {
+                val h = CompletableDeferred<String?>()
+                listener.here = h
+                manager.requestLocation()
+                place = h.await()
+                if (place == null) delay(2_000)
+            }
+            place
+        }
     }
 }
 

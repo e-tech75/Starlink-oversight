@@ -297,8 +297,11 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
                 if (!demo) launch { while (true) { forecast(); delay(60_000) } }
             }
         } finally {
-            withContext(NonCancellable + single) { engine.stop() }
-            _live.update { it.copy(mode = Mode.STOPPED, outageSince = null, outageCause = null) }
+            // Når jobben er avbrutt, kjøres ingenting etter et bytte av tråd. Derfor står alt inni.
+            withContext(NonCancellable + single) {
+                engine.stop()
+                _live.update { it.copy(mode = Mode.STOPPED, outageSince = null, outageCause = null) }
+            }
         }
     }
 

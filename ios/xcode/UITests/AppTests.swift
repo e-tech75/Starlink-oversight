@@ -134,6 +134,7 @@ final class AppTests: XCTestCase {
                 if pad { XCUIDevice.shared.orientation = side; sleep(3) }
                 for n in names {
                     open(n)
+                    if n == "Logg" || n == "Log" { see(lang == "no" ? "Lagre på enheten" : "Save to device", 60) } // tallene for tre døgn regnes ut først
                     sleep(3)
                     shot("\(lang)-\(n.replacingOccurrences(of: "å", with: "aa"))\(side == .portrait ? "" : "-liggende")")
                 }
