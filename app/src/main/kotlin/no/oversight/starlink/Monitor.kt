@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.DemoDish
@@ -39,6 +41,7 @@ import no.oversight.starlink.core.Sample
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.Summary
 import no.oversight.starlink.core.Text
+import no.oversight.starlink.core.Weather
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -88,6 +91,14 @@ class Settings(context: Context) {
     var line: LineKind?
         get() = prefs.getString("line", null).let { n -> LineKind.entries.firstOrNull { it.name == n } }
         set(v) = prefs.edit { putString("line", v?.name) }
+    /** Om været skal være med. Null til brukeren har svart. */
+    var weather: Boolean?
+        get() = if (prefs.contains("weather")) prefs.getBoolean("weather", false) else null
+        set(v) = prefs.edit { if (v == null) remove("weather") else putBoolean("weather", v) }
+    /** Omtrentlig posisjon for værvarselet, «bredde,lengde» med to desimaler. */
+    var place: String?
+        get() = prefs.getString("place", null)
+        set(v) = prefs.edit { putString("place", v); remove("weather_next"); remove("weather_modified") }
     var testStart: Long
         get() = prefs.getLong("test_start", 0)
         set(v) = prefs.edit { putLong("test_start", v) }
@@ -127,6 +138,8 @@ data class Live(
     val speedPhase: String? = null,
     val speedNow: Float = 0f,
     val speedError: String? = null,
+    val weatherBusy: Boolean = false,
+    val weatherError: String? = null,
     /** Øker når noe nytt er lagret, så skjermene leser på nytt. */
     val rev: Int = 0,
 ) {
@@ -156,6 +169,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
     private var demoDb = Db(app, "demo.db")
     val db: Db get() = if (settings.demo) demoDb else realDb
 
+    private val forecasting = Mutex()
     private var visible = false
     private var service = false
     private var job: Job? = null
@@ -179,14 +193,14 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         if (visible || service) job = scope.launch { old?.join(); run() }
     }
 
-    fun setEnglish(on: Boolean) { settings.english = on; alerts.channels(); _live.update { it.copy(speedError = null) } }
+    fun setEnglish(on: Boolean) { settings.english = on; alerts.channels(); _live.update { it.copy(speedError = null, weatherError = null) } }
 
     fun setDemo(on: Boolean) {
         scope.launch {
             job?.let { it.cancel(); it.join() }
             withContext(single) {
                 settings.demo = on
-                if (on) DemoDish.seed(System.currentTimeMillis()).let { demoDb.seed(it.minutes, it.outages, it.speeds) }
+                if (on) DemoDish.seed(System.currentTimeMillis()).let { demoDb.seed(it.minutes, it.outages, it.speeds, it.weather) }
             }
             _live.value = Live(demo = on, service = service, rev = _live.value.rev + 1)
             restart()
@@ -195,7 +209,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
 
     suspend fun <T> read(f: (Db) -> T): T = withContext(Dispatchers.IO) { f(db) }
 
-    fun clearAll() { scope.launch(single) { db.clear(); if (!settings.demo) settings.logs = emptyList(); changed() } }
+    fun clearAll() { scope.launch(single) { db.clear(); if (!settings.demo) { settings.logs = emptyList(); settings.place = settings.place }; changed() } }
 
     // ---------- logg ----------
 
@@ -262,6 +276,7 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
                 launch { probeLoop(engine, demo, fake) }
                 launch { dishLoop(engine, store, demo, fake) }
                 if (!demo) launch { speedLoop(store) }
+                if (!demo) launch { while (true) { forecast(); delay(60_000) } }
             }
         } finally {
             withContext(NonCancellable + single) { engine.stop() }
@@ -397,6 +412,53 @@ class Monitor(private val app: Context, val settings: Settings, private val watc
         for (n in b.alerts - a?.alerts.orEmpty().toSet()) log(n.names, n.help, n.serious)
         if (a != null) for (n in a.alerts - b.alerts.toSet()) log("Over: ${n.names.no.mid()}" en "Cleared: ${n.names.en.mid()}", "Antennen melder ikke lenger dette." en "The dish no longer reports this.", false)
         b.blocked?.takeIf { it != a?.blocked }?.let { log("Starlink har sperret linja" en "Starlink has blocked the line", "Årsak: ${it.no}. Se abonnementet i Starlink-appen." en "Cause: ${it.en}. Check the subscription in the Starlink app.", true) }
+    }
+
+    // ---------- vær ----------
+
+    /** Slår været av eller på. Posisjonen hentes én gang, og slettes når været slås av. */
+    fun weather(on: Boolean, allowed: Boolean) {
+        if (!on) {
+            settings.weather = false
+            settings.place = null
+            _live.update { it.copy(weatherError = null, rev = it.rev + 1) }
+            return
+        }
+        if (_live.value.weatherBusy) return
+        _live.update { it.copy(weatherBusy = true, weatherError = null) }
+        scope.launch {
+            val place = if (allowed) Place.find(app) else null
+            settings.weather = if (place == null) null else true
+            if (place != null) settings.place = place
+            val error = when {
+                place != null -> null
+                allowed -> tr("Fant ikke posisjonen. Slå på Posisjon i Android og prøv igjen.", "Could not find your location. Turn on Location in Android and try again.")
+                else -> tr("Appen fikk ikke lov til å bruke posisjonen. Du kan tillate det i Android, under appens tillatelser.", "The app was not allowed to use your location. You can allow it in Android, under the app's permissions.")
+            }
+            _live.update { it.copy(weatherBusy = false, weatherError = error, rev = it.rev + 1) }
+            if (place != null) forecast()
+        }
+    }
+
+    /** Henter varselet når det forrige er gått ut. Går på nettet enheten bruker, også mobilnettet, og er ikke en del av målingen. */
+    private suspend fun forecast() = forecasting.withLock {
+        val place = settings.place ?: return@withLock
+        val p = settings.prefs
+        val now = System.currentTimeMillis()
+        // Er klokka stilt tilbake, skal ikke et gammelt tidspunkt stoppe varselet.
+        if (now < p.getLong("weather_next", 0).takeIf { it < now + 3 * Weather.HOUR }.let { it ?: 0 }) return@withLock
+        try {
+            val r = withContext(Dispatchers.IO) { Met.get(place, p.getString("weather_modified", null)) }
+            withContext(single) {
+                if (settings.place != place) return@withContext // slått av eller flyttet imens
+                r.hours.filter { it.t >= Weather.hour(now) }.forEach(realDb::add)
+                p.edit { putLong("weather_next", minOf(maxOf(r.expires, now + 30 * 60_000L) + (0..300_000L).random(), now + 2 * Weather.HOUR)); putString("weather_modified", r.modified) }
+            }
+            _live.update { it.copy(weatherError = null, rev = it.rev + 1) }
+        } catch (_: IOException) {
+            p.edit { putLong("weather_next", now + 10 * 60_000L) }
+            _live.update { it.copy(weatherError = tr("Fikk ikke hentet varselet. Prøver igjen om litt.", "Could not get the forecast. Trying again shortly.")) }
+        }
     }
 
     // ---------- fartstest ----------

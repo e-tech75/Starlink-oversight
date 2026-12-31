@@ -41,6 +41,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import no.oversight.starlink.core.LineKind
+import no.oversight.starlink.core.Rough
+import no.oversight.starlink.core.Weather
 
 /** Kjøres mot den falske antennen. .github/scripts/emulator.sh kutter nettet når logglinja «KUTT» kommer. */
 @OptIn(ExperimentalTestApi::class)
@@ -55,6 +57,8 @@ class AppTest {
     @After fun ryddOpp() {
         monitor.settings.english = false
         monitor.settings.alwaysOn = false
+        monitor.settings.place = null
+        monitor.settings.weather = null
         if (monitor.settings.testStart == 0L && monitor.settings.logs.isEmpty()) return
         MonitorService.set(ins.targetContext, false)
         until("fartstesten før tømming") { monitor.live.value.speedPhase == null }
@@ -280,6 +284,61 @@ class AppTest {
         assertEquals(null, Probe.connect(gone, "1.1.1.1", 443))
         assertEquals(null, Probe.gateway(gone, "192.168.1.1"))
         assertEquals(false, Probe.allowed(gone))
+    }
+
+    @Test fun i_vaeret() {
+        // En database fra før været kom med, skal beholde målingene.
+        val c = ins.targetContext
+        c.deleteDatabase("gammel.db")
+        c.openOrCreateDatabase("gammel.db", 0, null).use { db ->
+            db.execSQL("CREATE TABLE minute(t INTEGER PRIMARY KEY, covered INTEGER, sent INTEGER, lost INTEGER, ping REAL, pmax REAL, jitter REAL, gw REAL, down REAL, up REAL)")
+            db.execSQL("CREATE TABLE speed(id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, down REAL, up REAL, ping REAL)")
+            db.execSQL("INSERT INTO minute VALUES(60000,60000,20,0,9,12,1,2,NULL,NULL)")
+            db.execSQL("INSERT INTO speed(t,down,up,ping) VALUES(60000,126,72,9)")
+            db.version = 1
+        }
+        Db(c, "gammel.db").use { db ->
+            assertEquals(9f, db.minutes(0, 100_000).single().ping)
+            assertEquals(126f, db.speeds(0, 100_000).single().down)
+            db.add(Weather(0, 0.4f, 1.1f, 6f, "sleet"))
+            assertEquals(Rough.SLEET, db.weather(1000, 100_000).single().rough)
+        }
+        c.deleteDatabase("gammel.db")
+
+        val svar = """{"properties":{"timeseries":[
+            {"time":"2026-12-31T12:00:00Z","data":{"instant":{"details":{"air_temperature":0.3,"wind_speed":5.2}},"next_1_hours":{"summary":{"symbol_code":"sleet"},"details":{"precipitation_amount":1.4}}}},
+            {"time":"2027-01-03T12:00:00Z","data":{"instant":{"details":{"air_temperature":-2.0}},"next_6_hours":{"summary":{"symbol_code":"snow"},"details":{}}}}]}}"""
+        assertEquals(listOf(Weather(1_798_718_400_000, 0.3f, 1.4f, 5.2f, "sleet")), Met.parse(svar))
+        assertEquals("59.91,-10.75", Place.round(59.9139, -10.7522))
+
+        assertEquals(null, monitor.settings.weather)
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Bruk omtrentlig posisjon"))
+        shot("vaer-spor")
+        ins.uiAutomation.grantRuntimePermission(c.packageName, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        rule.onNodeWithText("Bruk omtrentlig posisjon").performSemanticsAction(SemanticsActions.OnClick)
+        until("posisjonen", 90) { monitor.live.value.let { !it.weatherBusy && (monitor.settings.place != null || it.weatherError != null) } }
+        signal("Posisjon: ${monitor.settings.place} ${monitor.live.value.weatherError}")
+        if (monitor.settings.place == null) {
+            // Emulatoren har ikke alltid en posisjon. Varselet skal prøves likevel.
+            monitor.settings.place = "59.91,10.75"; monitor.settings.weather = true
+        }
+        fun hours() = System.currentTimeMillis().let { monitor.db.weather(it, it + 86_400_000) }
+        until("varselet eller en feilmelding", 90) { hours().isNotEmpty() || monitor.live.value.weatherError != null }
+        signal("Varsel: ${hours().size} timer, ${hours().firstOrNull()} ${monitor.live.value.weatherError}")
+        if (hours().isNotEmpty()) {
+            rule.waitUntilAtLeastOneExists(hasScrollToNodeAction(), 5_000)
+            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Varsel fra Meteorologisk institutt"))
+        }
+        shot("vaer")
+        rule.runOnUiThread { monitor.weather(false, true) }
+        assertEquals("Posisjonen skal slettes når været slås av", null, monitor.settings.place)
+        until("at kortet forsvinner") { rule.onAllNodes(hasText("Varsel fra Meteorologisk institutt")).fetchSemanticsNodes().isEmpty() }
+        rule.runOnUiThread { monitor.setDemo(true) }
+        until("demo") { monitor.live.value.let { it.demo && it.pings.size > 3 } }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Oppdiktet varsel"))
+        rule.onNode(hasText("Kan gi lavere fart", substring = true)).assertExists()
+        shot("vaer-demo")
+        rule.runOnUiThread { monitor.setDemo(false) }
     }
 
     @Test fun c_tjenestenMaalerUtenSkjerm() {

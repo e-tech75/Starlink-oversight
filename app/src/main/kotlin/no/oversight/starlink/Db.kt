@@ -11,6 +11,7 @@ import no.oversight.starlink.core.Engine
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Speed
+import no.oversight.starlink.core.Weather
 import java.time.LocalDate
 import no.oversight.starlink.core.Words
 
@@ -18,7 +19,7 @@ data class Event(val t: Long, val title: Words, val text: Words)
 data class Usage(val day: LocalDate, val down: Long, val up: Long)
 
 /** Alle målingene. Demo bruker en egen fil, så oppdiktede tall aldri havner sammen med ekte. */
-class Db(context: Context, name: String) : SQLiteOpenHelper(context, name, null, 1) {
+class Db(context: Context, name: String) : SQLiteOpenHelper(context, name, null, 2) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -28,9 +29,13 @@ class Db(context: Context, name: String) : SQLiteOpenHelper(context, name, null,
         db.execSQL("CREATE TABLE event(id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, title TEXT, body TEXT)")
         db.execSQL("CREATE TABLE speed(id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, down REAL, up REAL, ping REAL)")
         db.execSQL("CREATE TABLE usage(day TEXT PRIMARY KEY, down INTEGER, up INTEGER)")
+        weather(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    /** Versjon 2 la til været. Målingene fra før røres ikke. */
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) weather(db) }
+
+    private fun weather(db: SQLiteDatabase) = db.execSQL("CREATE TABLE weather(t INTEGER PRIMARY KEY, temp REAL, rain REAL, wind REAL, symbol TEXT)")
 
     private fun Cursor.f(i: Int) = if (isNull(i)) null else getFloat(i)
     private fun <T> q(sql: String, vararg a: Any, row: (Cursor) -> T): List<T> =
@@ -92,6 +97,16 @@ class Db(context: Context, name: String) : SQLiteOpenHelper(context, name, null,
     fun add(s: Speed) { writableDatabase.insert("speed", null, ContentValues().apply { put("t", s.t); put("down", s.down); put("up", s.up); put("ping", s.ping) }) }
     fun speeds(from: Long, to: Long) = q("SELECT t,down,up,ping FROM speed WHERE t>=? AND t<=? ORDER BY t DESC", from, to) { Speed(it.getLong(0), it.getFloat(1), it.getFloat(2), it.f(3)) }
 
+    /** Et nyere varsel erstatter det gamle for samme time. */
+    fun add(w: Weather) {
+        writableDatabase.insertWithOnConflict("weather", null, ContentValues().apply {
+            put("t", w.t); put("temp", w.temp); put("rain", w.rain); put("wind", w.wind); put("symbol", w.symbol)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** Timene som rører ved tidsrommet, også den som alt var i gang. */
+    fun weather(from: Long, to: Long) = q("SELECT t,temp,rain,wind,symbol FROM weather WHERE t>? AND t<=? ORDER BY t", from - Weather.HOUR, to) { Weather(it.getLong(0), it.f(1), it.f(2), it.f(3), it.getString(4)) }
+
     fun addUsage(day: LocalDate, down: Long, up: Long) {
         writableDatabase.execSQL("INSERT OR IGNORE INTO usage VALUES(?,0,0)", arrayOf(day.toString()))
         writableDatabase.execSQL("UPDATE usage SET down=down+?, up=up+? WHERE day=?", arrayOf(down, up, day.toString()))
@@ -99,12 +114,12 @@ class Db(context: Context, name: String) : SQLiteOpenHelper(context, name, null,
 
     fun usage(days: Int) = q("SELECT day,down,up FROM usage ORDER BY day DESC LIMIT $days") { Usage(LocalDate.parse(it.getString(0)), it.getLong(1), it.getLong(2)) }
 
-    fun seed(minutes: List<Minute>, outages: List<Outage>, speeds: List<Speed>) {
+    fun seed(minutes: List<Minute>, outages: List<Outage>, speeds: List<Speed>, weather: List<Weather> = emptyList()) {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            listOf("minute", "outage", "event", "speed", "usage").forEach { db.delete(it, null, null) }
-            minutes.forEach(::add); outages.forEach(::add); speeds.forEach(::add)
+            listOf("minute", "outage", "event", "speed", "usage", "weather").forEach { db.delete(it, null, null) }
+            minutes.forEach(::add); outages.forEach(::add); speeds.forEach(::add); weather.forEach(::add)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -113,6 +128,6 @@ class Db(context: Context, name: String) : SQLiteOpenHelper(context, name, null,
 
     fun clear() = seed(emptyList(), emptyList(), emptyList())
 
-    /** Minuttene spares i et halvt år. Brudd og fartstester spares for godt. */
-    fun prune(now: Long) { writableDatabase.delete("minute", "t<?", arrayOf((now - 183L * 86_400_000).toString())) }
+    /** Minuttene og været spares i et halvt år. Brudd og fartstester spares for godt. */
+    fun prune(now: Long) { writableDatabase.delete("minute", "t<?", arrayOf((now - 183L * 86_400_000).toString())); writableDatabase.delete("weather", "t<?", arrayOf((now - 183L * 86_400_000).toString())) }
 }

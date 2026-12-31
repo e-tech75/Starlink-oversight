@@ -12,7 +12,8 @@ ett offentlig repo for både kode og releases.
 - Selvoppdatering: `Updater.kt` leser siste release i dette repoet.
 - `core/` er ren Kotlin med protokoll, målemotor og vurdering. `:core:fakeDish` er antennen CI tester mot.
 - Emulatortesten kjører på telefon og nettbrett. Skjermbildene ligger som base64 i jobbloggen.
-- Serienummer og posisjon leses bevisst ikke fra antennen.
+- Serienummer og posisjon leses bevisst ikke fra antennen. Været bruker omtrentlig posisjon fra enheten, avrundet til to desimaler,
+  og bare når brukeren har slått det på. api.met.no krever egen User-Agent, og at `Expires` følges.
 - Actions i workflowen er låst til commit, med versjonen som kommentar. Behold det når de oppdateres: release-jobben har nøkkelen.
 - Appen er på norsk og engelsk. All tekst skrives med `tr("norsk", "english")`. Det som lagres eller vises igjen senere, bruker
   `"norsk" en "english"` (`Words`). Emulatortesten leter etter norske ord på de engelske skjermene.
