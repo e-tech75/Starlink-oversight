@@ -577,7 +577,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, shrink
                 Fact(tr("Hjemme, ikke regnet med", "At home, not counted"), "${s.homeOutages.size}")
                 Fact(tr("Fart ned, median", "Download, median"), T.num(s.medianDown, "Mbit/s")); Fact(tr("Fart opp, median", "Upload, median"), T.num(s.medianUp, "Mbit/s"))
             }
-            s.weatherNotes().takeIf { it.isNotEmpty() }?.let { w -> card(tr("Været i perioden", "Weather in the period")) { w.forEach { Note(it) } } }
+            s.weatherNotes(log.kind).takeIf { it.isNotEmpty() }?.let { w -> card(tr("Været i perioden", "Weather in the period")) { w.forEach { Note(it) } } }
         }
 
         val all = (if (running && s != null) listOf(log to s) else emptyList()) + d?.old.orEmpty()
@@ -612,7 +612,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, shrink
             card(tr("Ferdig logg: ${g.name}", "Finished log: ${g.name}")) {
                 Note("${g.kind.label}, ${short.at(g.start)} ${tr("til", "to")} ${short.at(g.end)}")
                 T.lines(x, g.obstructedPct).take(4).forEach { Fact(it.name, it.value, it.grade) }
-                x.weatherNotes().forEach { Note(it) }
+                x.weatherNotes(g.kind).forEach { Note(it) }
                 val file = T.fileName(kind, g.name, g.end, "txt")
                 var ask by remember(g.start) { mutableStateOf(false) }
                 FlowRow {
@@ -626,7 +626,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, shrink
         }
 
         if (!running && d != null) card(tr("Rapport for siste døgn", "Report for the last 24 hours")) {
-            val g = LineLog(name.ifBlank { m.defaultName(l) }, d.day.from, d.day.to, l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty())
+            val g = LineLog(name.ifBlank { m.defaultName(l) }, d.day.from, d.day.to, l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty(), m.kind(l))
             val file = T.fileName(kind, g.name, now, "txt")
             Note(if (d.day.enough) tr("Bruker det som alt er målt, uten å starte en logg. Målt: ${T.duration(d.day.coveredMs)}.", "Uses what has already been measured, without starting a log. Measured: ${T.duration(d.day.coveredMs)}.") else tr("Kommer når det er målt i minst ti minutter.", "Appears after at least ten minutes of measuring."))
             Action(tr("Lagre på enheten", "Save to device"), enabled = d.day.enough) { saveText(file, report(g, d.day)) }
@@ -720,7 +720,7 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
             Toggle(tr("Mål hele døgnet", "Measure 24/7"), tr("Går videre når appen er lukket og etter omstart. Bruker strøm, så ha enheten på lader.", "Continues when the app is closed and after a restart. Uses power, so keep the device on its charger."), always, setAlways)
             Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Regn med 0,6 til 1,5 GB per døgn.", "Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
             Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("For å sammenligne med linja du har i dag. Slå av igjen når antennen er på plass.", "To compare with the line you have today. Turn it off again once the dish is in place."), any) { any = it; st.anyNetwork = it }
-            Toggle(tr("Vær på Nå og i loggen", "Weather on Now and in the log"), l.weatherError?.takeIf { st.place == null } ?: tr("Omtrentlig posisjon hentes én gang når du slår på, og slettes når du slår av.", "Your approximate location is read once when you turn this on, and deleted when you turn it off."), l.weatherBusy || st.place != null, setWeather)
+            Toggle(tr("Vær på Nå og i loggen", "Weather on Now and in the log"), l.weatherError?.takeIf { st.place == null } ?: tr("Omtrentlig posisjon hentes én gang når du slår på, og slettes når du slår av. Fiberlogger får ikke vær.", "Your approximate location is read once when you turn this on, and deleted when you turn it off. Fibre logs do not include weather."), l.weatherBusy || st.place != null, setWeather)
         }
         card(tr("Utseende", "Appearance")) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Look.entries.forEach { FilterChip(look == it, { look = it; setLook(it) }, { Text(it.title) }) } }

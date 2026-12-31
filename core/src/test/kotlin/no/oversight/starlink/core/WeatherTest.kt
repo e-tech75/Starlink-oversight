@@ -28,13 +28,15 @@ class WeatherTest {
         val outages = listOf(10L, 70, 80).map { Outage(t0 + it * 60_000, t0 + it * 60_000 + 20_000, Cause.STARLINK_NET) }
         val speeds = listOf(65 to 60f, 100 to 70f, 5 to 200f, 200 to 210f).map { (m, d) -> Speed(t0 + m * 60_000L, d, 20f, 30f) }
         val s = sum(outages, speeds, weather)
-        assertEquals("2 av 3 brudd kom mens det var meldt sludd (1 av 4 timer).", s.weatherNotes()[0])
-        assertTrue(s.weatherNotes()[1].startsWith("Fart ned i slikt vær: 65 Mbit/s, ellers 205"))
+        assertEquals("2 av 3 brudd kom mens det var meldt sludd (1 av 4 timer).", s.weatherNotes(LineKind.STARLINK)[0])
+        assertTrue(s.weatherNotes(LineKind.STARLINK)[1].startsWith("Fart ned i slikt vær: 65 Mbit/s, ellers 205"))
         val text = Text.report(s, LineLog("Starlink", s.from, s.to))
         assertTrue("Vær (varsel fra Meteorologisk institutt)" in text && ", meldt sludd" in text, text)
-        assertTrue(sum(outages.take(1), speeds.drop(2), weather).weatherNotes().isEmpty())
-        assertTrue("Vær" !in Text.report(sum(outages, speeds, emptyList()), LineLog("Fiber", s.from, s.to)))
+        assertTrue(sum(outages.take(1), speeds.drop(2), weather).weatherNotes(LineKind.STARLINK).isEmpty())
+        assertTrue(s.weatherNotes(LineKind.FIBER).isEmpty())
+        val fiber = Text.report(s, LineLog("Fiber", s.from, s.to))
+        assertTrue("Vær" !in fiber && "meldt" !in fiber, fiber)
     }
 
-    @Test fun `demoen viser været`() = assertTrue(DemoDish.seed(t0 + 1234).let { d -> Summary.of(t0 - 3 * 24 * h, t0, d.minutes, d.outages, d.speeds, d.weather) }.weatherNotes().isNotEmpty())
+    @Test fun `demoen viser været`() = assertTrue(DemoDish.seed(t0 + 1234).let { d -> Summary.of(t0 - 3 * 24 * h, t0, d.minutes, d.outages, d.speeds, d.weather) }.weatherNotes(LineKind.STARLINK).isNotEmpty())
 }

@@ -46,8 +46,9 @@ enum class Rough(private val words: Words, private val help: Words) {
     val advice get() = help.text
 }
 
-/** Det været kan ha hatt å si for linja. Tom når ingenting falt sammen. */
-fun Summary.weatherNotes(): List<String> {
+/** Det været kan ha hatt å si for linja. Tom når ingenting falt sammen, og alltid for fiber, som ligger skjermet. */
+fun Summary.weatherNotes(kind: LineKind): List<String> {
+    if (kind == LineKind.FIBER) return emptyList()
     val hours = weather.filter { it.t + Weather.HOUR > from && it.t < to }
     val out = Rough.entries.mapNotNull { r ->
         val n = outages.count { roughAt(it.start) == r }
