@@ -1,6 +1,7 @@
 package no.oversight.starlink.core
 
-import kotlin.math.abs
+import kotlin.math.PI
+import kotlin.math.acos
 
 /** Hvor feilen ligger. Rekkefølgen lagres ikke, bare navnet. */
 enum class Cause(private val names: Words, private val help: Words) {
@@ -134,8 +135,9 @@ class DishHistory(
 class ObstructionMap(val rows: Int, val cols: Int, val cells: FloatArray, val northUp: Boolean)
 
 /** Hvor mye antennen bør justeres. Positiv [turn] = med klokka sett ovenfra, positiv [tilt] = høyere mot himmelen. */
-data class Alignment(val turn: Float, val tilt: Float) {
-    val good get() = abs(turn) <= 5f && abs(tilt) <= 5f
+data class Alignment(val turn: Float, val tilt: Float, /** Det virkelige avviket på himmelen i grader. */ val off: Float) {
+    /** Peker antennen høyt, flytter en stor dreining strålen bare litt. Derfor teller avviket på himmelen, ikke dreiningen alene. */
+    val good get() = off <= 5f
 }
 
 fun DishStatus.alignment(): Alignment? {
@@ -146,7 +148,10 @@ fun DishStatus.alignment(): Alignment? {
     var d = (wa - a) % 360f
     if (d > 180f) d -= 360f
     if (d < -180f) d += 360f
-    return Alignment(d, we - e)
+    val p = skyVector(a, e)
+    val q = skyVector(wa, we)
+    val off = acos((p.x * q.x + p.y * q.y + p.z * q.z).coerceIn(-1f, 1f)) * 180 / PI.toFloat()
+    return Alignment(d, we - e, off)
 }
 
 /**

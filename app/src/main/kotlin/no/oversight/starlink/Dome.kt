@@ -66,7 +66,7 @@ private class View3(yaw: Float, val mid: Offset, val r: Float) {
  * Satellittene tegnes ikke, for antennen oppgir ikke hvor de er.
  */
 @Composable
-fun SkyDome(map: ObstructionMap, dish: DishStatus, live: Boolean, modifier: Modifier = Modifier) {
+fun SkyDome(map: ObstructionMap, dish: DishStatus, live: Boolean, modifier: Modifier = Modifier, fill: Boolean = false) {
     val c = LocalTokens.current
     val tm = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelMedium
@@ -93,7 +93,7 @@ fun SkyDome(map: ObstructionMap, dish: DishStatus, live: Boolean, modifier: Modi
     }
 
     Canvas(
-        modifier.fillMaxWidth().aspectRatio(1.32f)
+        (if (fill) modifier.fillMaxWidth() else modifier.fillMaxWidth().aspectRatio(1.32f))
             .semantics { contentDescription = tr("Himmelen over antennen, med hindringer i rødt", "The sky above the dish, with obstructions in red") }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures({ held = true }, { held = false }, { held = false }) { e, dx -> e.consume(); yaw += dx / size.width * PI.toFloat() }
@@ -101,7 +101,7 @@ fun SkyDome(map: ObstructionMap, dish: DishStatus, live: Boolean, modifier: Modi
     ) {
         val pad = 22.dp.toPx()
         val r = minOf(size.width / 2 - pad, (size.height - 1.5f * pad) / (1 + sin(TILT)))
-        val v = View3(yaw, Offset(size.width / 2, pad * 0.5f + r), r)
+        val v = View3(yaw, Offset(size.width / 2, pad * 0.5f + r + (size.height - 1.5f * pad - r * (1 + sin(TILT))) / 2), r)
         ground(v, c)
         if (map.northUp) compass(v, c) { n, at, col -> tm.measure(n, style).let { drawText(it, col, Offset(at.x - it.size.width / 2f, at.y - it.size.height / 2f)) } }
         // Uten nord følger kartet antennen selv, så da står strålen midt i kuppelen.

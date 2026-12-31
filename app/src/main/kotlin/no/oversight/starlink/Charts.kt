@@ -108,10 +108,8 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
             val b = tm.measure(time(t1), style)
             drawText(a, topLeft = Offset(left, size.height - a.size.height))
             drawText(b, topLeft = Offset(size.width - b.size.width, size.height - b.size.height))
-            limit?.takeIf { it.second < top }?.let { (n, v) ->
+            limit?.takeIf { it.second < top }?.let { (_, v) ->
                 drawLine(c.ink2, Offset(left, y(v)), Offset(size.width, y(v)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
-                val r = tm.measure("$n ${Math.round(v)}", style)
-                drawText(r, topLeft = Offset(size.width - r.size.width, y(v) - r.size.height - 2.dp.toPx()))
             }
             val path = Path()
             var prev: Pt? = null
@@ -138,6 +136,13 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
             }
             wash()
             drawPath(path, c.series, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            // Tegnes over linja, på egen bunn, så den kan leses også når pingen går forbi.
+            limit?.takeIf { it.second < top }?.let { (n, v) ->
+                val r = tm.measure("$n ${Math.round(v)}", style)
+                val at = Offset(size.width - r.size.width - 4.dp.toPx(), y(v) - r.size.height - 4.dp.toPx())
+                drawRoundRect(c.solid.copy(alpha = 0.85f), at - Offset(4.dp.toPx(), 0f), Size(r.size.width + 8.dp.toPx(), r.size.height.toFloat()), CornerRadius(4.dp.toPx()))
+                drawText(r, topLeft = at)
+            }
             picked?.let {
                 val o = Offset(x(it.t), y(it.v!!))
                 drawLine(c.ink2, Offset(o.x, head), Offset(o.x, bottom), 1.dp.toPx())

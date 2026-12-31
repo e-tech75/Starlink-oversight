@@ -36,4 +36,13 @@ class SkyTest {
         assertTrue(v.x > 0.99f && kotlin.math.abs(v.y) < 0.01f && kotlin.math.abs(v.z) < 0.01f)
         assertTrue(skyVector(0f, 90f).z > 0.99f)
     }
+
+    @Test fun `stor dreining betyr lite når antennen peker høyt`() {
+        val high = DishStatus(azimuth = 350f, elevation = 70f, wantAzimuth = 0f, wantElevation = 70f).alignment()!!
+        assertEquals(10f, high.turn, 0.01f)
+        assertEquals(3.4f, high.off, 0.1f)
+        assertTrue(high.good)
+        val low = DishStatus(azimuth = 350f, elevation = 30f, wantAzimuth = 0f, wantElevation = 30f).alignment()!!
+        assertTrue(!low.good && low.off > 8)
+    }
 }
