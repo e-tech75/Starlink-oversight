@@ -32,6 +32,7 @@ import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Limits
 import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Summary
+import no.oversight.starlink.core.weatherNotes
 import no.oversight.starlink.core.mid
 import no.oversight.starlink.core.tr
 import no.oversight.starlink.core.Text as T
@@ -129,6 +130,7 @@ private fun ColumnScope.Results(l: Live, log: LineLog, s: Summary, points: List<
             )
         }
         LineChart(points, "ms", step * 3, tr("Ping siden start", "Ping since start"), time, tr("Bra under", "Good below") to 60f, Modifier.weight(1f), fill = true)
+        s.weatherNotes().takeIf { it.isNotEmpty() }?.let { w -> Text(w.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.ink2, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     }
 }
 

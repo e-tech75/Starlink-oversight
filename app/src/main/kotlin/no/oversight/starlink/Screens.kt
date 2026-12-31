@@ -72,6 +72,8 @@ import no.oversight.starlink.core.ObstructionMap
 import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.Summary
+import no.oversight.starlink.core.Weather
+import no.oversight.starlink.core.weatherNotes
 import no.oversight.starlink.core.alignment
 import no.oversight.starlink.core.blockedToward
 import java.time.Instant
@@ -91,7 +93,7 @@ private val short get() = DateTimeFormatter.ofPattern(tr("d. MMM HH:mm", "d MMM 
 private fun date(d: LocalDate) = if (Lang.english) DateTimeFormatter.ofPattern("d MMM", Lang.locale).format(d) else "${d.dayOfMonth}.${d.monthValue}"
 private fun DateTimeFormatter.at(t: Long) = format(Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault()))
 
-private fun load(db: Db, from: Long, to: Long) = Summary.of(from, to, db.minutes(from, to), db.outages(from, to), db.speeds(from, to))
+private fun load(db: Db, from: Long, to: Long) = Summary.of(from, to, db.minutes(from, to), db.outages(from, to), db.speeds(from, to), db.weather(from, to))
 private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
 
 // ---------- Nå ----------
@@ -99,6 +101,7 @@ private fun plural(n: Int, one: String, many: String) = if (n == 1) "1 $one" els
 @Composable
 fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
     val sum by dbState(m, l.rev, l.demo, null as Summary?) { System.currentTimeMillis().let { n -> load(it, n - DAY, n) } }
+    val sky24 by dbState(m, l.rev, l.demo, emptyList<Weather>()) { System.currentTimeMillis().let { n -> it.weather(n, n + DAY) } }
     var always by remember { mutableStateOf(m.settings.alwaysOn) }
     val setAlways = rememberAlwaysOn(m) { always = it }
     val grade = l.grade()
@@ -163,6 +166,8 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
             if (dish.obstructionValidS < 12 * 3600) Note(tr("Kuppelen fylles ut mens antennen kartlegger himmelen. Vent til minst tolv timer før du konkluderer.", "The dome fills in while the dish maps the sky. Wait at least twelve hours before you conclude."))
             DomeNote(sky, dish)
         }
+
+        weatherCard(l, m, sky24)
 
         card(tr("Veien ut", "The way out")) {
             val down = l.mode == Mode.DOWN
@@ -572,6 +577,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, shrink
                 Fact(tr("Hjemme, ikke regnet med", "At home, not counted"), "${s.homeOutages.size}")
                 Fact(tr("Fart ned, median", "Download, median"), T.num(s.medianDown, "Mbit/s")); Fact(tr("Fart opp, median", "Upload, median"), T.num(s.medianUp, "Mbit/s"))
             }
+            s.weatherNotes().takeIf { it.isNotEmpty() }?.let { w -> card(tr("Været i perioden", "Weather in the period")) { w.forEach { Note(it) } } }
         }
 
         val all = (if (running && s != null) listOf(log to s) else emptyList()) + d?.old.orEmpty()
@@ -606,6 +612,7 @@ fun LogScreen(l: Live, m: Monitor, pad: PaddingValues, board: Dp? = null, shrink
             card(tr("Ferdig logg: ${g.name}", "Finished log: ${g.name}")) {
                 Note("${g.kind.label}, ${short.at(g.start)} ${tr("til", "to")} ${short.at(g.end)}")
                 T.lines(x, g.obstructedPct).take(4).forEach { Fact(it.name, it.value, it.grade) }
+                x.weatherNotes().forEach { Note(it) }
                 val file = T.fileName(kind, g.name, g.end, "txt")
                 var ask by remember(g.start) { mutableStateOf(false) }
                 FlowRow {
@@ -700,6 +707,7 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
     var auto by remember { mutableStateOf(st.autoSpeed) }
     var ask by remember { mutableStateOf(false) }
     val setAlways = rememberAlwaysOn(m) { always = it }
+    val setWeather = rememberWeather(m)
     Cards(pad) {
         // Tittelen står på begge språk, så den kan finnes av en som har havnet på feil språk.
         card("Språk / Language") {
@@ -712,13 +720,14 @@ fun SettingsScreen(l: Live, m: Monitor, pad: PaddingValues, setLook: (Look) -> U
             Toggle(tr("Mål hele døgnet", "Measure 24/7"), tr("Går videre når appen er lukket og etter omstart. Bruker strøm, så ha enheten på lader.", "Continues when the app is closed and after a restart. Uses power, so keep the device on its charger."), always, setAlways)
             Toggle(tr("Fartstest natt, dag og kveld", "Speed test night, day and evening"), tr("Regn med 0,6 til 1,5 GB per døgn.", "Expect 0.6 to 1.5 GB per day."), auto) { auto = it; st.autoSpeed = it }
             Toggle(tr("Mål også uten Starlink", "Measure without Starlink too"), tr("For å sammenligne med linja du har i dag. Slå av igjen når antennen er på plass.", "To compare with the line you have today. Turn it off again once the dish is in place."), any) { any = it; st.anyNetwork = it }
+            Toggle(tr("Vær på Nå og i loggen", "Weather on Now and in the log"), l.weatherError?.takeIf { st.place == null } ?: tr("Omtrentlig posisjon hentes én gang når du slår på, og slettes når du slår av.", "Your approximate location is read once when you turn this on, and deleted when you turn it off."), l.weatherBusy || st.place != null, setWeather)
         }
         card(tr("Utseende", "Appearance")) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Look.entries.forEach { FilterChip(look == it, { look = it; setLook(it) }, { Text(it.title) }) } }
         }
         card("Demo") { Toggle(tr("Vis demotall", "Show demo data"), tr("Oppdiktede målinger i en egen database. De ekte tallene dine røres ikke.", "Made-up measurements in a separate database. Your real figures are not touched."), l.demo) { m.setDemo(it) } }
         card(tr("Personvern", "Privacy")) {
-            Note(tr("Målingene blir på enheten. Appen har ingen konto, ingen sporing og ingen egen server. Den kobler seg bare til antennen, ruteren, 1.1.1.1 og 8.8.8.8, til Cloudflare når farten testes, og til GitHub for å se etter ny versjon. Serienummer og posisjon leses ikke fra antennen.", "Measurements stay on this device. The app has no account, no tracking and no server of its own. It connects only to the dish, the router, 1.1.1.1 and 8.8.8.8, to Cloudflare for speed tests, and to GitHub to check for new versions. The serial number and position are not read from the dish."))
+            Note(tr("Målingene blir på enheten. Appen har ingen konto, ingen sporing og ingen egen server. Den kobler seg bare til antennen, ruteren, 1.1.1.1 og 8.8.8.8, til Cloudflare når farten testes, og til GitHub for å se etter ny versjon. Slår du på været, sendes posisjonen din, avrundet til omtrent én kilometer, til Meteorologisk institutt. Serienummer og posisjon leses ikke fra antennen.", "Measurements stay on this device. The app has no account, no tracking and no server of its own. It connects only to the dish, the router, 1.1.1.1 and 8.8.8.8, to Cloudflare for speed tests, and to GitHub to check for new versions. If you turn on weather, your location, rounded to about one kilometre, is sent to MET Norway. The serial number and position are not read from the dish."))
             Action(tr("Slett alle målinger", "Delete all measurements"), primary = false) { ask = true }
             if (ask) Confirm(tr("Slette alle målinger?", "Delete all measurements?"), tr("Brudd, statistikk, fartstester og ferdige logger på denne enheten blir borte for godt.", "Outages, statistics, speed tests and finished logs on this device will be gone for good."), tr("Slett", "Delete"), { ask = false }) { m.clearAll() }
         }

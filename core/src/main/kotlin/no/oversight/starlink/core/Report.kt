@@ -37,6 +37,7 @@ data class Summary(
     /** Brudd bare antennen har loggført, for eksempel mens appen ikke målte. */
     val dishOnly: List<Outage>,
     val speeds: List<Speed>,
+    val weather: List<Weather> = emptyList(),
 ) {
     val coveragePct get() = if (to <= from) 0f else (coveredMs * 100f / (to - from)).coerceIn(0f, 100f)
     val downtimeMs get() = outages.sumOf { it.durationMs }
@@ -62,7 +63,7 @@ data class Summary(
     companion object {
         fun median(v: List<Float>): Float? = v.sorted().let { if (it.isEmpty()) null else if (it.size % 2 == 1) it[it.size / 2] else (it[it.size / 2 - 1] + it[it.size / 2]) / 2 }
 
-        fun of(from: Long, to: Long, minutes: List<Minute>, all: List<Outage>, speeds: List<Speed>): Summary {
+        fun of(from: Long, to: Long, minutes: List<Minute>, all: List<Outage>, speeds: List<Speed>, weather: List<Weather> = emptyList()): Summary {
             val mm = minutes.filter { it.t in from..to }
             val seen = all.filter { it.end >= from && it.start <= to }
             val app = seen.filter { !it.fromDish }
@@ -84,6 +85,7 @@ data class Summary(
                 homeOutages = app.filter { !it.cause.countsForLine },
                 dishOnly = seen.filter { d -> d.fromDish && app.none { it.overlaps(d.start, d.end) } },
                 speeds = speeds.filter { it.t in from..to },
+                weather = weather,
             )
         }
     }
@@ -188,11 +190,16 @@ object Text {
         appendLine()
         appendLine(tr("Brudd på linja: ${s.outages.size}, til sammen", "Line outages: ${s.outages.size}, in total") + " ${duration(s.downtimeMs)}")
         s.outages.sortedByDescending { it.durationMs }.take(20).forEach {
-            appendLine("${stamp(it.start, zone)}  ${duration(it.durationMs)}  ${it.cause.title}${if (it.detail.isEmpty()) "" else " (${DishReason.show(it.detail)})"}")
+            appendLine("${stamp(it.start, zone)}  ${duration(it.durationMs)}  ${it.cause.title}${if (it.detail.isEmpty()) "" else " (${DishReason.show(it.detail)})"}${s.roughAt(it.start)?.let { r -> tr(", meldt ", ", forecast ") + r.label.mid() }.orEmpty()}")
         }
         if (s.outages.size > 20) appendLine(tr("De 20 lengste er vist. Resten ligger i CSV-fila.", "The 20 longest are shown. The rest are in the CSV file."))
         if (s.homeOutages.isNotEmpty()) appendLine(tr("Brudd hjemme (ruter eller Wi-Fi), ikke regnet med", "Outages at home (router or Wi-Fi), not counted") + ": ${s.homeOutages.size}")
         if (s.dishOnly.isNotEmpty()) appendLine(tr("Brudd bare antennen loggførte, ikke regnet med", "Outages only the dish logged, not counted") + ": ${s.dishOnly.size}")
+        s.weatherNotes().takeIf { it.isNotEmpty() }?.let { w ->
+            appendLine()
+            appendLine(tr("Vær (varsel fra Meteorologisk institutt)", "Weather (forecast from MET Norway)"))
+            w.forEach(::appendLine)
+        }
     }
 
     /**

@@ -18,10 +18,12 @@ Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mo
 - **Antenne:** hindringskart, monteringshjelp, varsler, strøm og dataforbruk.
 - **Statistikk:** ping over tid og gjennom døgnet, oppetid dag for dag.
 - **Logg:** gi loggen navn, velg fiber eller Starlink og 1, 3 eller 7 døgn og start. Rapporten hentes samme sted, og to linjer kan sammenlignes.
+- **Vær:** varselet fra Meteorologisk institutt på Nå. Loggen sier fra når brudd eller lav fart falt sammen med sludd, våt snø, kraftig regn eller sterk vind.
 - **Demo:** prøv alt uten antenne.
 - **Språk:** norsk og engelsk. Følger enheten til du velger selv under Innstillinger.
 
 Antennen blir bare lest. Målingene blir på enheten. Appen spør GitHub om ny versjon når den åpnes.
+Slår du på været, hentes omtrentlig posisjon én gang, rundes av til omtrent én kilometer og sendes til Meteorologisk institutt.
 
 ## Slik måles det
 

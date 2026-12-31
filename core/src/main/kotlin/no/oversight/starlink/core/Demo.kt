@@ -47,7 +47,7 @@ class DemoDish(private val now: () -> Long = System::currentTimeMillis) : DishSo
     }
 
     companion object {
-        class Seed(val minutes: List<Minute>, val outages: List<Outage>, val speeds: List<Speed>)
+        class Seed(val minutes: List<Minute>, val outages: List<Outage>, val speeds: List<Speed>, val weather: List<Weather>)
 
         fun seed(nowMs: Long, days: Int = 7): Seed {
             val r = Random(42)
@@ -69,7 +69,15 @@ class DemoDish(private val now: () -> Long = System::currentTimeMillis) : DishSo
                 val evening = i % 3 == 2
                 Speed(start + i * 8 * 3_600_000L + 4 * 3_600_000L, (if (evening) 145 else 215) + r.nextInt(50).toFloat(), 18 + r.nextInt(14).toFloat(), 30f + r.nextInt(8))
             }
-            return Seed(minutes, outages, speeds)
+            // Sludd i timene der annethvert brudd kom, og om noen timer, så demoen viser hva været kan bety.
+            val now = Weather.hour(nowMs)
+            val wet = outages.filterIndexed { i, _ -> i % 2 == 0 }.map { Weather.hour(it.start) }.toSet() + (3..6).map { now + it * Weather.HOUR }
+            val weather = List(days * 24 + 25) { i ->
+                val t = now + (i - days * 24) * Weather.HOUR
+                val sleet = t in wet
+                Weather(t, if (sleet) 0.6f else (1 + 2 * sin(i / 24.0 * 2 * PI)).toFloat(), if (sleet) 1.2f else 0f, 4f + i % 5, if (sleet) "sleet" else if (i % 7 < 3) "cloudy" else "partlycloudy_day")
+            }
+            return Seed(minutes, outages, speeds, weather)
         }
     }
 }
