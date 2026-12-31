@@ -14,12 +14,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -71,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -79,9 +84,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import no.oversight.starlink.core.Grade
+import no.oversight.starlink.core.Text as T
 import no.oversight.starlink.core.Words
 import no.oversight.starlink.core.en
+import no.oversight.starlink.core.nowMs
 import no.oversight.starlink.core.tr
 
 /** Hele appen. Bygges på nytt når språket byttes. Valgt fane ligger utenfor og beholdes. */
@@ -134,13 +143,15 @@ private fun NavItem(tab: Tab, on: Boolean, modifier: Modifier, click: () -> Unit
         Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally,
     ) {
         Icon(tab.icon, null, Modifier.size(22.dp), tint = col)
-        Text(tab.title, color = col, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        // Menyen har fast bredde, så det lengste navnet må få plass også med stor skrift.
+        val size = MaterialTheme.typography.labelSmall.fontSize / (LocalDensity.current.fontScale / 1.05f).coerceAtLeast(1f)
+        Text(tab.title, color = col, style = MaterialTheme.typography.labelSmall, fontSize = size, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
 @Composable
-fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, setEnglish: (Boolean) -> Unit) {
-    val live by m.live.collectAsStateWithLifecycle()
+private fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, setEnglish: (Boolean) -> Unit) {
+    val live by m.live.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate) // målingen går på egne tråder
     val update = updateReady()
     var idx by open
     var info by rememberSaveable { mutableStateOf(false) }
@@ -152,20 +163,44 @@ fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, setEnglish:
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
             val left = safe.calculateStartPadding(dir) + if (wide) 108.dp else 0.dp
-            val top = safe.calculateTopPadding() + 60.dp
-            val pad = PaddingValues(left, 0.dp, safe.calculateEndPadding(dir), safe.calculateBottomPadding() + if (wide) 0.dp else 84.dp)
+            // Går en logg på et liggende nettbrett, får alt plass på ett bilde, og toppen slås sammen med loggens egen.
+            // Tastaturet er ikke med i regnestykket, ellers ville oppsettet byttet mens du skriver.
+            val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+            val room = (maxHeight - bars.calculateTopPadding() - bars.calculateBottomPadding() - 22.dp).coerceAtMost(900.dp)
+            // Større skrift trenger mer høyde. Mangler det litt, krympes bildet så alt likevel får plass.
+            val need = 690.dp * (1 + 0.6f * (LocalDensity.current.fontScale - 1).coerceAtLeast(0f))
+            val shrink = (room / need).coerceAtMost(1f)
+            val board = room.takeIf { tab == Tab.LOG && (live.demo || m.settings.testStart > 0) && maxWidth >= 1000.dp && shrink >= 0.75f }
+            val top = safe.calculateTopPadding() + if (board == null) 60.dp else 4.dp
+            val bar: @Composable () -> Unit = {
+                if (live.demo) Pill(tr("Demotall", "Demo data"))
+                else if (m.settings.testStart > 0 && tab != Tab.LOG) {
+                    // En telefon har bare plass til ett ord ved siden av navnet på siden.
+                    val left = T.duration(maxOf(m.settings.testStart + m.settings.testHours * 3_600_000L - nowMs(), 0))
+                    Pill(if (wide) tr("Logger, $left igjen", "Logging, $left left") else tr("Logger", "Logging")) { idx = Tab.LOG.ordinal }
+                }
+                IconButton({ info = true }) {
+                    BadgedBox({ if (update) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
+                        Icon(Icons.Outlined.Info, if (update) tr("Info, ny versjon klar", "Info, new version ready") else "Info")
+                    }
+                }
+            }
+            // Tastaturet krymper selve flaten, så feltet det skrives i rulles fram og ikke blir liggende bak.
+            val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+            val typing = ime > bars.calculateBottomPadding()
+            val pad = PaddingValues(left, 0.dp, safe.calculateEndPadding(dir), if (typing) 0.dp else safe.calculateBottomPadding() + if (wide) 0.dp else 84.dp)
             Box(Modifier.fillMaxSize().hazeSource(haze).sky(live.grade())) {
-                Column(Modifier.fillMaxSize().padding(top = top)) {
+                Column(Modifier.fillMaxSize().padding(top = top, bottom = if (typing) ime else 0.dp)) {
                     when (tab) {
                         Tab.NOW -> NowScreen(live, m, pad)
                         Tab.OUTAGES -> OutageScreen(live, m, pad)
                         Tab.DISH -> DishScreen(live, m, pad)
                         Tab.STATS -> StatsScreen(live, m, pad)
-                        Tab.LOG -> LogScreen(live, m, pad)
+                        Tab.LOG -> LogScreen(live, m, pad, board, shrink, bar)
                         Tab.SETTINGS -> SettingsScreen(live, m, pad, setLook, setEnglish)
                     }
                 }
-                Row(
+                if (board == null) Row(
                     Modifier.padding(start = left + 18.dp, end = safe.calculateEndPadding(dir) + 8.dp, top = safe.calculateTopPadding() + 4.dp).fillMaxWidth().height(56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -173,12 +208,7 @@ fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, setEnglish:
                         if (tab == Tab.NOW) "Line Oversight" else tab.title, Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (live.demo) Pill(tr("Demotall", "Demo data")) else if (live.service) Pill(tr("Hele døgnet", "24/7"))
-                    IconButton({ info = true }) {
-                        BadgedBox({ if (update) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
-                            Icon(Icons.Outlined.Info, if (update) tr("Info, ny versjon klar", "Info, new version ready") else "Info")
-                        }
-                    }
+                    bar()
                     if (!wide) IconButton({ idx = Tab.SETTINGS.ordinal }) { Icon(Icons.Outlined.Settings, Tab.SETTINGS.title) }
                 }
             }
@@ -187,7 +217,7 @@ fun Root(m: Monitor, open: MutableIntState, setLook: (Look) -> Unit, setEnglish:
                     .width(88.dp).floatingGlass(RoundedCornerShape(32.dp)).verticalScroll(rememberScrollState()).padding(6.dp),
                 Arrangement.spacedBy(6.dp),
             ) { Tab.entries.forEach { NavItem(it, it == tab, Modifier.fillMaxWidth()) { idx = it.ordinal } } }
-            else Row(
+            else if (!typing) Row( // ligger ellers over feltet og knappene rett over tastaturet
                 Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = safe.calculateBottomPadding() + 10.dp)
                     .fillMaxWidth().floatingGlass(RoundedCornerShape(32.dp)).padding(6.dp),
             ) { Tab.entries.filter { it != Tab.SETTINGS }.forEach { NavItem(it, it == tab, Modifier.weight(1f)) { idx = it.ordinal } } }
@@ -233,13 +263,21 @@ fun Cards(pad: PaddingValues, content: LazyStaggeredGridScope.() -> Unit) = Lazy
     verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp), content = content,
 )
 
-fun LazyStaggeredGridScope.card(title: String?, full: Boolean = false, body: @Composable ColumnScope.() -> Unit) =
+fun LazyStaggeredGridScope.card(title: String?, full: Boolean = false, action: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) =
     item(span = if (full) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane) {
-        Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            body()
-        }
+        GlassCard(title, action = action, body = body)
     }
+
+@Composable
+fun GlassCard(title: String?, modifier: Modifier = Modifier, small: Boolean = false, action: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.fillMaxWidth().glass().padding(horizontal = 18.dp, vertical = if (small) 12.dp else 18.dp), Arrangement.spacedBy(if (small) 6.dp else 8.dp),
+) {
+    if (title != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        action?.invoke()
+    }
+    body()
+}
 
 @Composable
 fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = LocalTokens.current.ink2)
@@ -271,7 +309,7 @@ fun Tile(name: String, value: String, modifier: Modifier = Modifier) = Column(mo
 
 /** Leser fra databasen, og på nytt når noe er lagret. */
 @Composable
-fun <T> dbState(m: Monitor, rev: Int, key: Any?, initial: T, f: (Db) -> T) = produceState(initial, rev, key) { value = m.read(f) }
+fun <T> dbState(m: Monitor, rev: Int, key: Any?, initial: T, f: (Db) -> T) = produceState(initial, rev, key) { value = withContext(Dispatchers.Main.immediate) { m.read(f) } }
 
 @Composable
 fun Action(text: String, enabled: Boolean = true, primary: Boolean = true, onClick: () -> Unit) =

@@ -6,6 +6,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class MeterTest {
     /** 12 500 byte hvert 10. ms er 10 Mbit/s per strøm. */
@@ -13,8 +14,9 @@ class MeterTest {
 
     @Test fun enkelteAvvisningerForkasterIkkeMaalingen() {
         val n = AtomicInteger()
+        val clean = measureSpeed(4.0, 1.0, {}) { b, _ -> part(b) }
         val v = measureSpeed(4.0, 1.0, {}) { b, _ -> if (n.incrementAndGet() % 12 == 2) throw IOException("403"); part(b) }
-        assertEquals(35f, v, 12f)
+        assertTrue(v > clean * 0.5f && v < clean * 1.1f, "uten avvisninger $clean, med $v")
     }
 
     @Test fun alleAvvistGirAarsaken() {

@@ -33,7 +33,8 @@ fun deviceLanguage(): String = (NSLocale.preferredLanguages.firstOrNull() as? St
 fun dishSource(net: Net): DishSource = H2Dish { TcpPipe(net, "192.168.100.1", 9200) }
 
 class Prefs(private val p: NSUserDefaults = NSUserDefaults.standardUserDefaults) {
-    private fun has(key: String) = p.objectForKey(key) != null
+    fun has(key: String) = p.objectForKey(key) != null
+    fun remove(key: String) = p.removeObjectForKey(key)
     fun string(key: String): String? = p.stringForKey(key)
     fun bool(key: String, def: Boolean) = if (has(key)) p.boolForKey(key) else def
     fun int(key: String, def: Int) = if (has(key)) p.integerForKey(key).toInt() else def
@@ -50,12 +51,12 @@ fun logsFromJson(s: String): List<LineLog> {
     return all.mapNotNull { x ->
         val o = x as? Map<*, *> ?: return@mapNotNull null
         fun n(k: String) = o[k] as? Number
-        LineLog(o["name"] as? String ?: return@mapNotNull null, n("start")?.toLong() ?: return@mapNotNull null, n("end")?.toLong() ?: return@mapNotNull null, n("obstructed")?.toFloat(), o["dish"] as? String ?: "")
+        LineLog(o["name"] as? String ?: return@mapNotNull null, n("start")?.toLong() ?: return@mapNotNull null, n("end")?.toLong() ?: return@mapNotNull null, n("obstructed")?.toFloat(), o["dish"] as? String ?: "").let { l -> kindOf(o["line"] as? String)?.let { l.copy(kind = it) } ?: l }
     }
 }
 
 fun logsToJson(v: List<LineLog>): String {
-    val all = v.map { l -> buildMap<Any?, Any?> { put("name", l.name); put("start", l.start); put("end", l.end); put("dish", l.dish); l.obstructedPct?.let { put("obstructed", it.toDouble()) } } }
+    val all = v.map { l -> buildMap<Any?, Any?> { put("name", l.name); put("start", l.start); put("end", l.end); put("dish", l.dish); put("line", l.kind.name); l.obstructedPct?.let { put("obstructed", it.toDouble()) } } }
     val data = NSJSONSerialization.dataWithJSONObject(all, 0u, null) ?: return "[]"
     return NSString.create(data, NSUTF8StringEncoding).toString()
 }
@@ -66,9 +67,10 @@ class Sql(path: String) {
     private val db: SQLiteConnection = NativeSQLiteDriver().open(path)
 
     init {
-        if (query("PRAGMA user_version") { it.long(0) }.first() == 0L) tx {
-            SCHEMA.forEach { exec(it) }
-            exec("PRAGMA user_version=1")
+        val old = query("PRAGMA user_version") { it.long(0) }.first().toInt()
+        if (old < DB_VERSION) tx {
+            upgrade(old).forEach { exec(it) }
+            exec("PRAGMA user_version=$DB_VERSION")
         }
     }
 

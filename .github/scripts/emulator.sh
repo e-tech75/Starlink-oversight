@@ -3,7 +3,7 @@
 set -u
 size=$1
 rm -f /tmp/dish-down
-if [ "$size" = nettbrett ]; then adb shell wm size 2560x1600; adb shell wm density 320; fi
+if [ "$size" = nettbrett ]; then adb shell wm size 1920x1200; adb shell wm density 240; adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton; adb shell settings put system font_scale 1.2; fi # som en Galaxy Tab A9+ med stor skrift
 adb shell settings put global window_animation_scale 0
 adb logcat -c
 targets="1.1.1.1 8.8.8.8"
@@ -60,7 +60,9 @@ adb shell am force-stop no.oversight.starlink
 adb shell am start -W -n no.oversight.starlink/.MainActivity
 sleep 30; lever "uten antenne"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
+adb exec-out screencap -p > uten.png; if command -v convert >/dev/null; then convert uten.png -resize 50% -quality 82 uten.jpg; else cp uten.png uten.jpg; fi
+echo "::group::Skjermbilde uten-antenne"; base64 -w0 uten.jpg; echo; echo "::endgroup::"
 grep -q "Dish not found" ui.xml || { echo "Appen sa ikke fra at antennen mangler"; exit 1; }
 for i in 1 2 3; do adb shell svc wifi disable; sleep 4; lever "Wi-Fi av"; adb shell svc wifi enable; sleep 7; lever "Wi-Fi på"; done
 echo "Uten antenne og med ustabilt Wi-Fi: ok"
-grep -q "^OK (8 tests)" resultat.txt
+grep -q "^OK (11 tests)" resultat.txt

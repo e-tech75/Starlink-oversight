@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.uikit.LocalUIViewController
+import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.cinterop.useContents
 import no.oversight.starlink.core.Lang
@@ -37,7 +38,7 @@ private fun open(name: String): Sql {
     return Sql("$dir/$name")
 }
 
-private val monitor by lazy { Monitor(::open, Settings(Prefs()), LanWatcher(), Alerts()) }
+private val monitor by lazy { Monitor(::open, Settings(Prefs()), LanWatcher(), Alerts(), Place::find) }
 
 private fun awake(on: Boolean) { UIApplication.sharedApplication.idleTimerDisabled = on }
 
@@ -50,7 +51,7 @@ fun mainViewController(): UIViewController {
     c.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { m.setVisible(false) }
     c.addObserverForName(UIApplicationWillEnterForegroundNotification, null, null) { m.setVisible(true) }
     m.setVisible(true)
-    return ComposeUIViewController { App(m) }
+    return ComposeUIViewController({ onFocusBehavior = OnFocusBehavior.DoNothing }) { App(m) } // skjermene flytter seg selv for tastaturet
 }
 
 /** Klokka og batteriet øverst følger utseendet i appen. */

@@ -1,5 +1,13 @@
 package no.oversight.starlink
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -121,8 +129,8 @@ fun Modifier.floatingGlass(shape: Shape): Modifier {
 }
 
 @Composable
-fun Pill(text: String) = Text(
-    text, Modifier.glass(CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+fun Pill(text: String, click: (() -> Unit)? = null) = Text(
+    text, Modifier.clip(CircleShape).glass(CircleShape).then(if (click == null) Modifier else Modifier.clickable(role = Role.Button, onClick = click)).padding(horizontal = 12.dp, vertical = 6.dp),
     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
 )
 
@@ -138,7 +146,7 @@ fun Dial(big: String, unit: String, title: String, sub: String, part: Float, gra
         else -> Color(0xFF8FD0FF) to if (t.night) Color(0xFF3F92FF) else Color(0xFF1667E0)
     }
     Box(modifier.fillMaxWidth(), Alignment.Center) {
-        Box(Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1.04f), Alignment.Center) {
+        BoxWithConstraints(Modifier.widthIn(max = 320.dp).aspectRatio(1.04f), Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val mid = Offset(size.width / 2, size.height / 2)
                 val orbit = size.minDimension / 2 - 8.dp.toPx()
@@ -159,14 +167,20 @@ fun Dial(big: String, unit: String, title: String, sub: String, part: Float, gra
                     drawCircle(to, dot.dp.toPx(), o)
                 }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(big, style = TextStyle(fontSize = if (big.length > 4) 44.sp else 72.sp, fontWeight = FontWeight.Bold, letterSpacing = (-2).sp, brush = Brush.verticalGradient(listOf(t.ink, if (t.night) t.series else Color(0xFF1F6FE0)))))
-                Text(unit, color = t.ink2, style = MaterialTheme.typography.bodyMedium)
-                Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                    GradeIcon(grade, 20)
-                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            // Buen har fast størrelse, så teksten følger den: høyst 10 % større skrift, og smalere enn åpningen nederst.
+            val d = LocalDensity.current
+            val k = (maxHeight / 307.dp).coerceAtMost(1f)
+            CompositionLocalProvider(LocalDensity provides Density(d.density * k, d.fontScale.coerceAtMost(1.1f))) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val top = TextStyle(fontWeight = FontWeight.Bold, letterSpacing = (-2).sp, brush = Brush.verticalGradient(listOf(t.ink, if (t.night) t.series else Color(0xFF1F6FE0))))
+                    BasicText(big, Modifier.widthIn(max = 200.dp), top, maxLines = 1, autoSize = TextAutoSize.StepBased(20.sp, if (big.length > 4) 44.sp else 72.sp, 1.sp))
+                    Text(unit, color = t.ink2, style = MaterialTheme.typography.bodyMedium)
+                    Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        GradeIcon(grade, 20)
+                        BasicText(title, Modifier.widthIn(max = 168.dp), MaterialTheme.typography.titleLarge.copy(color = t.ink, fontWeight = FontWeight.Bold), maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 22.sp, 0.5.sp))
+                    }
+                    Text(sub, Modifier.padding(top = 2.dp).widthIn(max = 146.dp), color = t.ink2, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                 }
-                Text(sub, Modifier.padding(top = 4.dp).widthIn(max = 190.dp), color = t.ink2, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             }
         }
     }

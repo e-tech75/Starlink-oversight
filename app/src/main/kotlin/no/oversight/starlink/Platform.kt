@@ -30,6 +30,8 @@ fun Settings(c: Context) = Settings(Prefs(c))
 
 class Prefs(c: Context) {
     private val p = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    fun has(key: String) = p.contains(key)
+    fun remove(key: String) = p.edit { remove(key) }
     fun string(key: String): String? = p.getString(key, null)
     fun bool(key: String, def: Boolean) = p.getBoolean(key, def)
     fun int(key: String, def: Int) = p.getInt(key, def)
@@ -42,19 +44,19 @@ class Prefs(c: Context) {
 
 fun logsFromJson(s: String): List<LineLog> = JSONArray(s).let { a ->
     List(a.length()) { i ->
-        a.getJSONObject(i).run { LineLog(getString("name"), getLong("start"), getLong("end"), if (has("obstructed")) getDouble("obstructed").toFloat() else null, optString("dish")) }
+        a.getJSONObject(i).run { LineLog(getString("name"), getLong("start"), getLong("end"), if (has("obstructed")) getDouble("obstructed").toFloat() else null, optString("dish")).let { l -> kindOf(optString("line"))?.let { l.copy(kind = it) } ?: l } }
     }
 }
 
 fun logsToJson(v: List<LineLog>): String = JSONArray(
-    v.map { JSONObject().put("name", it.name).put("start", it.start).put("end", it.end).put("dish", it.dish).apply { it.obstructedPct?.let { o -> put("obstructed", o.toDouble()) } } },
+    v.map { JSONObject().put("name", it.name).put("start", it.start).put("end", it.end).put("dish", it.dish).put("line", it.kind.name).apply { it.obstructedPct?.let { o -> put("obstructed", o.toDouble()) } } },
 ).toString()
 
-class Sql(context: Context, name: String) : SQLiteOpenHelper(context, name, null, 1) {
+class Sql(context: Context, name: String) : SQLiteOpenHelper(context, name, null, DB_VERSION) {
     init { setWriteAheadLoggingEnabled(true) }
 
-    override fun onCreate(db: SQLiteDatabase) = SCHEMA.forEach(db::execSQL)
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    override fun onCreate(db: SQLiteDatabase) = upgrade(0).forEach(db::execSQL)
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = upgrade(old).forEach(db::execSQL)
 
     fun exec(sql: String, vararg a: Any?) = writableDatabase.execSQL(sql, a)
 

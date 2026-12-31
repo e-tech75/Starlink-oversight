@@ -33,7 +33,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import no.oversight.starlink.core.ObstructionMap
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -52,7 +51,7 @@ private fun niceStep(max: Float): Float {
 
 /** Linje over tid. Hull i målingen tegnes som hull. Dra fingeren over for å lese av. */
 @Composable
-fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, time: (Long) -> String, limit: Pair<String, Float>? = null, modifier: Modifier = Modifier) {
+fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, time: (Long) -> String, limit: Pair<String, Float>? = null, modifier: Modifier = Modifier, fill: Boolean = false) {
     val c = LocalTokens.current
     val tm = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelSmall.copy(color = c.ink2)
@@ -77,7 +76,7 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
             style = MaterialTheme.typography.labelMedium, color = if (picked == null) c.ink2 else c.ink,
         )
         Canvas(
-            Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = label }
+            (if (fill) Modifier.weight(1f) else Modifier.height(170.dp)).fillMaxWidth().semantics { contentDescription = label }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val left = 34.dp.toPx()
@@ -109,10 +108,8 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
             val b = tm.measure(time(t1), style)
             drawText(a, topLeft = Offset(left, size.height - a.size.height))
             drawText(b, topLeft = Offset(size.width - b.size.width, size.height - b.size.height))
-            limit?.takeIf { it.second < top }?.let { (n, v) ->
+            limit?.takeIf { it.second < top }?.let { (_, v) ->
                 drawLine(c.ink2, Offset(left, y(v)), Offset(size.width, y(v)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
-                val r = tm.measure("$n ${v.roundToInt()}", style)
-                drawText(r, topLeft = Offset(size.width - r.size.width, y(v) - r.size.height - 2.dp.toPx()))
             }
             val path = Path()
             var prev: Pt? = null
@@ -139,6 +136,13 @@ fun LineChart(points: List<Pt>, unit: String, maxGapMs: Long, label: String, tim
             }
             wash()
             drawPath(path, c.series, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            // Tegnes over linja, på egen bunn, så den kan leses også når pingen går forbi.
+            limit?.takeIf { it.second < top }?.let { (n, v) ->
+                val r = tm.measure("$n ${v.roundToInt()}", style)
+                val at = Offset(size.width - r.size.width - 4.dp.toPx(), y(v) - r.size.height - 4.dp.toPx())
+                drawRoundRect(c.solid.copy(alpha = 0.85f), at - Offset(4.dp.toPx(), 0f), Size(r.size.width + 8.dp.toPx(), r.size.height.toFloat()), CornerRadius(4.dp.toPx()))
+                drawText(r, topLeft = at)
+            }
             picked?.let {
                 val o = Offset(x(it.t), y(it.v!!))
                 drawLine(c.ink2, Offset(o.x, head), Offset(o.x, bottom), 1.dp.toPx())
@@ -204,32 +208,6 @@ fun BarChart(bars: List<Bar>, label: String, modifier: Modifier = Modifier) {
                     val r = tm.measure(b.name, style)
                     drawText(r, topLeft = Offset((cx - r.size.width / 2f).coerceIn(left, size.width - r.size.width), size.height - r.size.height))
                 }
-            }
-        }
-    }
-}
-
-/** Himmelen sett fra antennen: blått er fri sikt, rødt er hindret. */
-@Composable
-fun SkyMap(map: ObstructionMap, modifier: Modifier = Modifier) {
-    val c = LocalTokens.current
-    val tm = rememberTextMeasurer()
-    val style = MaterialTheme.typography.labelMedium.copy(color = c.ink2)
-    Canvas(modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = tr("Kart over sikten fra antennen", "Map of the dish's view of the sky") }) {
-        val pad = 20.dp.toPx()
-        val cw = (size.width - 2 * pad) / map.cols
-        val ch = (size.height - 2 * pad) / map.rows
-        for (r in 0 until map.rows) for (k in 0 until map.cols) {
-            val v = map.cells[r * map.cols + k]
-            if (v < 0) continue
-            val col = if (v >= 0.5f) c.series.copy(alpha = 0.25f + 0.35f * v) else c.critical
-            drawRect(col, Offset(pad + k * cw, pad + r * ch), Size(cw + 0.5f, ch + 0.5f))
-        }
-        if (map.northUp) {
-            val mid = size.width / 2
-            for ((n, x, y) in listOf(Triple("N", mid, pad / 2), Triple("S", mid, size.height - pad / 2), Triple(tr("Ø", "E"), size.width - pad / 2, mid), Triple(tr("V", "W"), pad / 2, mid))) {
-                val m = tm.measure(n, style)
-                drawText(m, topLeft = Offset(x - m.size.width / 2f, y - m.size.height / 2f))
             }
         }
     }

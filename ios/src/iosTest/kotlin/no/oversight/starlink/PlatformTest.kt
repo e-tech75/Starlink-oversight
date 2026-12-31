@@ -7,13 +7,16 @@ import no.oversight.starlink.core.DishOutage
 import no.oversight.starlink.core.DishReason
 import no.oversight.starlink.core.IOException
 import no.oversight.starlink.core.Lang
+import no.oversight.starlink.core.LineKind
 import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Summary
 import no.oversight.starlink.core.Text
+import no.oversight.starlink.core.Weather
 import no.oversight.starlink.core.Zone
 import no.oversight.starlink.core.en
+import kotlinx.coroutines.runBlocking
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUserDefaults
@@ -57,6 +60,7 @@ class PlatformTest {
             add(Outage(100_000, 110_000, Cause.BEYOND))
             mergeDish(listOf(DishOutage(101_000, 8_000, DishReason.NO_SATS)))
             add(Event(5, "Hei" en "Hi", "Ø" en "O"))
+            add(Weather(0, 0.4f, null, 6f, "sleet")); add(Weather(0, 0.5f, 1.1f, 6f, "sleet"))
             addUsage(Day.parse("2026-12-29"), 5_000_000_000, 7); addUsage(Day.parse("2026-12-29"), 1, 1)
         }
         sql.close()
@@ -67,9 +71,10 @@ class PlatformTest {
             assertEquals(Cause.STARLINK_NET, outages(0, 200_000).first { !it.fromDish }.cause)
             assertEquals("Ø" en "O", events(5).single().text)
             assertEquals(Usage(Day.parse("2026-12-29"), 5_000_000_001, 8), usage(3).single())
+            assertEquals(Weather(0, 0.5f, 1.1f, 6f, "sleet"), weather(1000, 100_000).single())
             assertFailsWith<IllegalStateException> { sql.tx { add(Outage(1, 2, Cause.DISH)); error("avbrutt") } }
             assertEquals(2, outages(0, 200_000).size)
-            DemoDish.seed(1_798_580_118_185L).let { seed(it.minutes, it.outages, it.speeds) }
+            DemoDish.seed(1_798_580_118_185L).let { seed(it.minutes, it.outages, it.speeds, it.weather) }
             assertTrue(Summary.of(0, Long.MAX_VALUE, minutes(0, Long.MAX_VALUE), outages(0, Long.MAX_VALUE), speeds(0, Long.MAX_VALUE)).enough)
             clear()
             assertTrue(minutes(0, Long.MAX_VALUE).isEmpty())
@@ -79,11 +84,16 @@ class PlatformTest {
 
     @Test fun innstillinger() {
         val d = NSUserDefaults(suiteName = "test")
-        listOf("logs", "test_start", "any_network").forEach(d::removeObjectForKey)
+        listOf("logs", "test_start", "any_network", "line", "weather", "place").forEach(d::removeObjectForKey)
         val s = Settings(Prefs(d))
         assertEquals(emptyList(), s.logs)
         assertEquals(false to 0L, s.anyNetwork to s.testStart)
-        val logs = listOf(LineLog("Fiber «hjemme»", 1_798_580_118_185L, 1_798_590_118_185L), LineLog("Starlink", 1, 2, 0.5f, "rev4"))
+        assertEquals(Triple(null, null, null), Triple(s.line, s.weather, s.place))
+        s.line = LineKind.FIBER; s.weather = false; s.place = "59.91,10.75"
+        assertEquals(Triple(LineKind.FIBER, false, "59.91,10.75"), Triple(s.line, s.weather, s.place))
+        s.place = null; s.weather = null
+        assertEquals(null to null, s.weather to s.place)
+        val logs = listOf(LineLog("Fiber «hjemme»", 1_798_580_118_185L, 1_798_590_118_185L), LineLog("Starlink", 1, 2, 0.5f, "rev4"), LineLog("Hytta", 3, 4, kind = LineKind.STARLINK))
         s.logs = logs; s.anyNetwork = true; s.testStart = 1_798_580_118_185L
         Settings(Prefs(d)).let { assertEquals(Triple(logs, true, 1_798_580_118_185L), Triple(it.logs, it.anyNetwork, it.testStart)) }
     }
@@ -92,8 +102,21 @@ class PlatformTest {
         val c = dishSource(net)
         assertEquals("fake_dish" to 31f, c.status().let { it.hardware to it.pingMs })
         assertEquals(52f, c.history().avgWatts)
-        assertContentEquals(DemoDish().map().cells, c.map()!!.cells)
+        assertContentEquals(DemoDish().map().cells.map { if (it < 0) -1f else 1f }.toFloatArray(), c.map()!!.cells) // samme kart, men uten hindringer
         assertFailsWith<IOException> { TcpPipe(net, "192.168.100.1", 9) }
+    }
+
+    @Test fun vaer() {
+        val svar = """{"properties":{"timeseries":[
+            {"time":"2026-12-31T12:00:00Z","data":{"instant":{"details":{"air_temperature":0.3,"wind_speed":5.2}},"next_1_hours":{"summary":{"symbol_code":"sleet"},"details":{"precipitation_amount":1.4}}}},
+            {"time":"2027-01-03T12:00:00Z","data":{"instant":{"details":{"air_temperature":-2.0}},"next_6_hours":{"summary":{"symbol_code":"snow"},"details":{}}}}]}}"""
+        assertEquals(listOf(Weather(1_798_718_400_000, 0.3f, 1.4f, 5.2f, "sleet")), Met.parse(svar))
+        assertEquals(1_798_718_400_000, Met.httpDate("Thu, 31 Dec 2026 12:00:00 GMT"))
+        assertEquals("59.91,-10.75", roundPlace(59.9139, -10.7522))
+        // Ekte svar, og at et uendret varsel ikke hentes på nytt.
+        val first = runBlocking { Met.get("59.91,10.75", null) }
+        assertTrue(first.hours.size > 24 && first.expires > 0, "${first.hours.size} timer, utløper ${first.expires}")
+        assertTrue(runBlocking { Met.get("59.91,10.75", first.modified) }.expires > 0)
     }
 
     @Test fun svartid() {

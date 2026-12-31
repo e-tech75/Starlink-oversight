@@ -33,6 +33,7 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import java.io.File
 import no.oversight.starlink.core.en
 import no.oversight.starlink.core.tr
@@ -87,7 +88,7 @@ fun appVersion(): String = BuildConfig.VERSION_NAME
 /** Om en ny versjon ligger klar på GitHub. */
 @Composable
 fun updateReady(): Boolean {
-    val u by Updater.state.collectAsStateWithLifecycle()
+    val u by Updater.state.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate)
     return u is Update.Available
 }
 

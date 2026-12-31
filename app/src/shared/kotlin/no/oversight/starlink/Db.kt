@@ -7,6 +7,7 @@ import no.oversight.starlink.core.Engine
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.Outage
 import no.oversight.starlink.core.Speed
+import no.oversight.starlink.core.Weather
 import no.oversight.starlink.core.Words
 import kotlin.math.abs
 
@@ -20,13 +21,21 @@ interface Row {
     fun float(i: Int): Float?
 }
 
-val SCHEMA = listOf(
+/** Versjonen av databasen. 2 la til været. Målingene fra før røres ikke. */
+const val DB_VERSION = 2
+private const val WEATHER = "CREATE TABLE weather(t INTEGER PRIMARY KEY, temp REAL, rain REAL, wind REAL, symbol TEXT)"
+
+/** Det som må kjøres for å komme fra versjon [old], der 0 er en ny database. */
+fun upgrade(old: Int): List<String> = if (old == 0) SCHEMA else if (old < 2) listOf(WEATHER) else emptyList()
+
+private val SCHEMA = listOf(
     "CREATE TABLE minute(t INTEGER PRIMARY KEY, covered INTEGER, sent INTEGER, lost INTEGER, ping REAL, pmax REAL, jitter REAL, gw REAL, down REAL, up REAL)",
     "CREATE TABLE outage(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER, stop INTEGER, cause TEXT, detail TEXT, dish INTEGER)",
     "CREATE INDEX outage_start ON outage(start)",
     "CREATE TABLE event(id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, title TEXT, body TEXT)",
     "CREATE TABLE speed(id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, down REAL, up REAL, ping REAL)",
     "CREATE TABLE usage(day TEXT PRIMARY KEY, down INTEGER, up INTEGER)",
+    WEATHER,
 )
 
 /** Alle målingene. Demo bruker en egen fil, så oppdiktede tall aldri havner sammen med ekte. */
@@ -72,6 +81,12 @@ class Db(private val sql: Sql) {
     fun add(s: Speed) = sql.exec("INSERT INTO speed(t,down,up,ping) VALUES(?,?,?,?)", s.t, s.down, s.up, s.ping)
     fun speeds(from: Long, to: Long) = sql.query("SELECT t,down,up,ping FROM speed WHERE t>=? AND t<=? ORDER BY t DESC", from, to) { Speed(it.long(0), it.float(1) ?: 0f, it.float(2) ?: 0f, it.float(3)) }
 
+    /** Et nyere varsel erstatter det gamle for samme time. */
+    fun add(w: Weather) = sql.exec("INSERT OR REPLACE INTO weather VALUES(?,?,?,?,?)", w.t, w.temp, w.rain, w.wind, w.symbol)
+
+    /** Timene som rører ved tidsrommet, også den som alt var i gang. */
+    fun weather(from: Long, to: Long) = sql.query("SELECT t,temp,rain,wind,symbol FROM weather WHERE t>? AND t<=? ORDER BY t", from - Weather.HOUR, to) { Weather(it.long(0), it.float(1), it.float(2), it.float(3), it.text(4)) }
+
     fun addUsage(day: Day, down: Long, up: Long) {
         sql.exec("INSERT OR IGNORE INTO usage VALUES(?,0,0)", day.toString())
         sql.exec("UPDATE usage SET down=down+?, up=up+? WHERE day=?", down, up, day.toString())
@@ -79,13 +94,13 @@ class Db(private val sql: Sql) {
 
     fun usage(days: Int) = sql.query("SELECT day,down,up FROM usage ORDER BY day DESC LIMIT $days") { Usage(Day.parse(it.text(0)), it.long(1), it.long(2)) }
 
-    fun seed(minutes: List<Minute>, outages: List<Outage>, speeds: List<Speed>) = sql.tx {
-        listOf("minute", "outage", "event", "speed", "usage").forEach { sql.exec("DELETE FROM $it") }
-        minutes.forEach(::add); outages.forEach(::add); speeds.forEach(::add)
+    fun seed(minutes: List<Minute>, outages: List<Outage>, speeds: List<Speed>, weather: List<Weather> = emptyList()) = sql.tx {
+        listOf("minute", "outage", "event", "speed", "usage", "weather").forEach { sql.exec("DELETE FROM $it") }
+        minutes.forEach(::add); outages.forEach(::add); speeds.forEach(::add); weather.forEach(::add)
     }
 
     fun clear() = seed(emptyList(), emptyList(), emptyList())
 
-    /** Minuttene spares i et halvt år. Brudd og fartstester spares for godt. */
-    fun prune(now: Long) = sql.exec("DELETE FROM minute WHERE t<?", now - 183L * 86_400_000)
+    /** Minuttene og været spares i et halvt år. Brudd og fartstester spares for godt. */
+    fun prune(now: Long) = listOf("minute", "weather").forEach { sql.exec("DELETE FROM $it WHERE t<?", now - 183L * 86_400_000) }
 }

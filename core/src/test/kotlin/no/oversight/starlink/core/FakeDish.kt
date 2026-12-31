@@ -40,7 +40,7 @@ fun main(args: Array<String>) {
                         int(1, 1000 + sec)
                         floats(1003, FloatArray(900) { 42e6f }); floats(1004, FloatArray(900) { 7e6f }); floats(1012, FloatArray(900) { 52f })
                     }
-                    2008 -> msg(2008) { val m = demo.map(); int(1, m.rows.toLong()); int(2, m.cols.toLong()); floats(3, m.cells); int(6, 1) }
+                    2008 -> msg(2008) { val m = demo.map(); int(1, m.rows.toLong()); int(2, m.cols.toLong()); floats(3, FloatArray(m.cells.size) { i -> if (m.cells[i] < 0) -1f else 1f }); int(6, 1) }
                 }
             }.build()
             return MockResponse().setHeader("Content-Type", "application/grpc").setBody(Buffer().writeByte(0).writeInt(msg.size).write(msg))

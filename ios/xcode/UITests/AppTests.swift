@@ -5,6 +5,9 @@ final class AppTests: XCTestCase {
     private let app = XCUIApplication()
 
     override func setUp() { continueAfterFailure = false }
+    override func tearDown() { XCUIDevice.shared.orientation = .portrait }
+
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     private func start(_ args: String...) {
         app.launchArguments = args
@@ -12,7 +15,7 @@ final class AppTests: XCTestCase {
     }
 
     private func find(_ text: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
     }
 
     private func see(_ text: String, _ seconds: TimeInterval = 30, line: UInt = #line) {
@@ -21,16 +24,32 @@ final class AppTests: XCTestCase {
         XCTFail("Fant ikke «\(text)»\n\(app.debugDescription.prefix(6000))", line: line)
     }
 
+    /// Trykker midt på elementet. Compose sier ikke alltid fra at det kan trykkes på.
+    private func press(_ e: XCUIElement) { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+
     private func tap(_ text: String, line: UInt = #line) {
         see(text, 15, line: line)
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch.tap()
+        press(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", text)).firstMatch)
+    }
+
+    /// Bytter side. Samme ord kan stå på et kort, så det er plassen i menyen som avgjør. På telefon ligger Innstillinger øverst.
+    private func open(_ name: String, line: UInt = #line) {
+        for _ in 0..<15 {
+            for e in app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex where e.exists {
+                let f = e.frame, w = app.frame
+                if pad ? f.maxX < 125 : f.minY > w.height - 130 || f.maxY < 130 && f.minX > w.width - 120 { return press(e) }
+            }
+            sleep(1)
+        }
+        shot("feil-linje\(line)")
+        XCTFail("Fant ikke siden «\(name)»\n\(app.debugDescription.prefix(6000))", line: line)
     }
 
     /// Ruller til elementet er over menyen nederst.
     private func reach(_ text: String, line: UInt = #line) {
         for _ in 0..<8 {
             let e = find(text)
-            if e.exists, e.frame.maxY < app.frame.height - 130, e.frame.minY > 60 { return }
+            if e.exists, e.frame.maxY < app.frame.height - 130, e.frame.minY > 60 { sleep(1); return } // rullingen må stå stille før trykket
             app.swipeUp(velocity: .slow)
         }
         shot("feil-linje\(line)")
@@ -47,7 +66,7 @@ final class AppTests: XCTestCase {
         see("Linja er", 60)
         sleep(20)
         shot("ekte-naa")
-        tap("Antenne")
+        open("Antenne")
         see("Sikt mot himmelen")
         reach("fake_dish")
         shot("ekte-antenne")
@@ -56,10 +75,23 @@ final class AppTests: XCTestCase {
         see("Linja er", 60)
     }
 
+    func testVaeret() {
+        start("-lang", "no")
+        see("Linja er", 60)
+        reach("Bruk omtrentlig posisjon")
+        shot("vaer-spor")
+        tap("Bruk omtrentlig posisjon")
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if allow.waitForExistence(timeout: 15) { shot("vaer-tillatelse"); allow.tap() }
+        see("Varsel fra Meteorologisk institutt", 60)
+        reach("Varsel fra Meteorologisk institutt")
+        shot("vaer")
+    }
+
     func testLoggOgRapport() {
         start("-lang", "no")
         see("Linja er", 60)
-        tap("Logg")
+        open("Logg")
         see("Ny logg")
         let field = app.textFields.firstMatch.exists ? app.textFields.firstMatch : find("Navn på logg og rapport")
         field.tap()
@@ -75,17 +107,18 @@ final class AppTests: XCTestCase {
         shot("lagre")
         app.terminate()
         app.launch() // loggen skal gå videre etter omstart
-        tap("Logg")
+        open("Logg")
         see("Fiberprøve")
         reach("Avslutt loggen")
         tap("Avslutt loggen")
         tap("Avslutt")
         reach("Ferdig logg: Fiberprøve")
         shot("logg-ferdig")
-        tap("Nå")
+        open("Nå")
         reach("Test farten")
         tap("Test farten")
-        see("Målt", 60)
+        let done = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", "Målt [0-9].*")).firstMatch
+        if !done.waitForExistence(timeout: 90) { shot("feil-fartstest"); XCTFail("Fartstesten ga ikke noe svar") }
         reach("Test farten")
         shot("fartstest")
     }
@@ -94,8 +127,9 @@ final class AppTests: XCTestCase {
         for (lang, look, names) in [("no", "NIGHT", ["Nå", "Brudd", "Antenne", "Statistikk", "Logg", "Innstillinger"]), ("en", "DAY", ["Now", "Outages", "Dish", "Stats", "Log", "Settings"])] {
             start("-lang", lang, "-look", look, "-demo", "1")
             see(lang == "no" ? "Linja er" : "The line is", 60)
+            if pad { XCUIDevice.shared.orientation = .landscapeLeft; sleep(3) }
             for n in names {
-                tap(n)
+                open(n)
                 sleep(3)
                 shot("\(lang)-\(n.replacingOccurrences(of: "å", with: "aa"))")
             }

@@ -16,6 +16,8 @@
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>NSLocalNetworkUsageDescription</key><string>Line Oversight measures the connection to your router and reads the dish at 192.168.100.1.</string>
+	<key>NSLocationWhenInUseUsageDescription</key><string>Your approximate location is read once, to show the weather forecast that can affect the dish.</string>
+	<key>NSLocationDefaultAccuracyReduced</key><true/>
 	<key>UILaunchScreen</key><dict><key>UIColorName</key><string>Launch</string></dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

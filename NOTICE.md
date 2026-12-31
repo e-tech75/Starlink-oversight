@@ -1,5 +1,7 @@
 # Tredjepart
 
+Værvarsel fra [Meteorologisk institutt](https://api.met.no/), lisens [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 Feltnumrene i det lokale grensesnittet til antennen, teksttabellene som er omarbeidet i `Dish.kt`, og grenseverdiene i
 `Report.kt` bygger på [Linjevakt](https://github.com/alfivers/starlink-vakt-open):
 

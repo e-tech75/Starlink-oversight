@@ -8,7 +8,7 @@ import kotlin.concurrent.thread
 /**
  * Måler farten over flere strømmer i [seconds] sekunder, der de første [warmup] ikke telles.
  * Fartstjeneren avviser av og til enkelte forespørsler. En strøm som blir avvist, venter litt og prøver igjen, høyst
- * [TRIES] ganger, mens de andre fortsetter. Målingen feiler bare når det ikke kom fram nok til å regne ut en fart.
+ * [TRIES] ganger på rad, mens de andre fortsetter. Målingen feiler bare når det ikke kom fram nok til å regne ut en fart.
  */
 fun measureSpeed(seconds: Double, warmup: Double, progress: (Float) -> Unit, streams: Int = 4, work: (AtomicLong, Long) -> Unit): Float {
     val bytes = AtomicLong()
@@ -20,7 +20,7 @@ fun measureSpeed(seconds: Double, warmup: Double, progress: (Float) -> Unit, str
         thread(isDaemon = true) {
             var failed = 0
             while (System.nanoTime() < until && failed < TRIES) {
-                try { work(bytes, until) } catch (e: IOException) {
+                try { work(bytes, until); failed = 0 } catch (e: IOException) {
                     if (System.nanoTime() >= until) break
                     error.set(e)
                     failed++
@@ -34,7 +34,7 @@ fun measureSpeed(seconds: Double, warmup: Double, progress: (Float) -> Unit, str
     var warmAt = start
     var speed = 0f
     while (System.nanoTime() < until && alive.get() > 0) {
-        Thread.sleep(100)
+        Thread.sleep(250) // skjermen tegnes på nytt for hver runde
         val t = System.nanoTime()
         if (warm < 0 && t - start >= warmup * 1e9) { warmAt = t; warm = bytes.get(); continue }
         speed = (bytes.get() - maxOf(warm, 0)) * 8f / ((t - warmAt) / 1e9f) / 1e6f

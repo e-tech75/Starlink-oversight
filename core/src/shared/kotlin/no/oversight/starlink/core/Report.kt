@@ -33,6 +33,7 @@ data class Summary(
     /** Brudd bare antennen har loggført, for eksempel mens appen ikke målte. */
     val dishOnly: List<Outage>,
     val speeds: List<Speed>,
+    val weather: List<Weather> = emptyList(),
 ) {
     val coveragePct get() = if (to <= from) 0f else (coveredMs * 100f / (to - from)).coerceIn(0f, 100f)
     val downtimeMs get() = outages.sumOf { it.durationMs }
@@ -58,7 +59,7 @@ data class Summary(
     companion object {
         fun median(v: List<Float>): Float? = v.sorted().let { if (it.isEmpty()) null else if (it.size % 2 == 1) it[it.size / 2] else (it[it.size / 2 - 1] + it[it.size / 2]) / 2 }
 
-        fun of(from: Long, to: Long, minutes: List<Minute>, all: List<Outage>, speeds: List<Speed>): Summary {
+        fun of(from: Long, to: Long, minutes: List<Minute>, all: List<Outage>, speeds: List<Speed>, weather: List<Weather> = emptyList()): Summary {
             val mm = minutes.filter { it.t in from..to }
             val seen = all.filter { it.end >= from && it.start <= to }
             val app = seen.filter { !it.fromDish }
@@ -80,13 +81,29 @@ data class Summary(
                 homeOutages = app.filter { !it.cause.countsForLine },
                 dishOnly = seen.filter { d -> d.fromDish && app.none { it.overlaps(d.start, d.end) } },
                 speeds = speeds.filter { it.t in from..to },
+                weather = weather,
             )
         }
     }
 }
 
+/** Hva slags linje loggen måler. Brukeren velger selv, for appen kan bare kjenne igjen antennen. */
+enum class LineKind(private val words: Words) {
+    FIBER("Fiber" en "Fibre"), STARLINK("Starlink" en "Starlink"), OTHER("Annen linje" en "Other line");
+    val label get() = words.text
+
+    companion object {
+        /** Forslaget når brukeren ikke har valgt. */
+        fun guess(name: String, dish: Boolean) = when {
+            dish || name.contains("starlink", true) -> STARLINK
+            name.contains("fib", true) -> FIBER
+            else -> OTHER
+        }
+    }
+}
+
 /** En navngitt periode, for eksempel «Fiber» eller «Starlink». Målingene ligger i databasen, her ligger bare rammen. */
-data class LineLog(val name: String, val start: Long, val end: Long, /** Sikten da loggen ble avsluttet. Null når linja ikke gikk gjennom antennen. */ val obstructedPct: Float? = null, val dish: String = "")
+data class LineLog(val name: String, val start: Long, val end: Long, /** Sikten da loggen ble avsluttet. Null når linja ikke gikk gjennom antennen. */ val obstructedPct: Float? = null, val dish: String = "", val kind: LineKind = LineKind.guess(name, obstructedPct != null))
 
 /** Ett punkt i rapporten, likt på skjermen, i rapporten og i sammenligningen. */
 data class Line(val name: String, val value: String, val grade: Grade? = null)
@@ -109,7 +126,7 @@ object Text {
     fun compare(a: Pair<LineLog, Summary>, b: Pair<LineLog, Summary>, by: String = "", zone: Zone = localZone): String = buildString {
         appendLine(tr("LINJERAPPORT: SAMMENLIGNING", "LINE REPORT: COMPARISON"))
         if (by.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $by")
-        for ((l, s) in listOf(a, b)) appendLine("${l.name}: ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
+        for ((l, s) in listOf(a, b)) appendLine("${l.name} (${l.kind.label}): ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
         appendLine()
         val x = lines(a.second, a.first.obstructedPct)
         val y = lines(b.second, b.first.obstructedPct)
@@ -151,6 +168,7 @@ object Text {
 
     fun report(s: Summary, log: LineLog, by: String = "", zone: Zone = localZone): String = buildString {
         appendLine(tr("LINJERAPPORT", "LINE REPORT") + ": ${log.name}")
+        appendLine(tr("Linje", "Line") + ": ${log.kind.label}")
         if (by.isNotBlank()) appendLine(tr("Utarbeidet av", "Prepared by") + ": $by")
         appendLine(tr("Periode", "Period") + ": ${day(s.from, zone)} ${tr("til", "to")} ${day(s.to, zone)}")
         appendLine(tr("Målt", "Measured") + ": ${duration(s.coveredMs)} (${num(s.coveragePct, "%")} ${tr("av perioden", "of the period")})")
@@ -168,11 +186,16 @@ object Text {
         appendLine()
         appendLine(tr("Brudd på linja: ${s.outages.size}, til sammen", "Line outages: ${s.outages.size}, in total") + " ${duration(s.downtimeMs)}")
         s.outages.sortedByDescending { it.durationMs }.take(20).forEach {
-            appendLine("${stamp(it.start, zone)}  ${duration(it.durationMs)}  ${it.cause.title}${if (it.detail.isEmpty()) "" else " (${DishReason.show(it.detail)})"}")
+            appendLine("${stamp(it.start, zone)}  ${duration(it.durationMs)}  ${it.cause.title}${if (it.detail.isEmpty()) "" else " (${DishReason.show(it.detail)})"}${s.roughAt(it.start)?.takeIf { log.kind != LineKind.FIBER }?.let { r -> tr(", meldt ", ", forecast ") + r.label.mid() }.orEmpty()}")
         }
         if (s.outages.size > 20) appendLine(tr("De 20 lengste er vist. Resten ligger i CSV-fila.", "The 20 longest are shown. The rest are in the CSV file."))
         if (s.homeOutages.isNotEmpty()) appendLine(tr("Brudd hjemme (ruter eller Wi-Fi), ikke regnet med", "Outages at home (router or Wi-Fi), not counted") + ": ${s.homeOutages.size}")
         if (s.dishOnly.isNotEmpty()) appendLine(tr("Brudd bare antennen loggførte, ikke regnet med", "Outages only the dish logged, not counted") + ": ${s.dishOnly.size}")
+        s.weatherNotes(log.kind).takeIf { it.isNotEmpty() }?.let { w ->
+            appendLine()
+            appendLine(tr("Vær (varsel fra Meteorologisk institutt)", "Weather (forecast from MET Norway)"))
+            w.forEach(::appendLine)
+        }
     }
 
     /**

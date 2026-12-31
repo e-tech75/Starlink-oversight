@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
 import no.oversight.starlink.core.Cause
@@ -28,6 +30,7 @@ import no.oversight.starlink.core.Grade
 import no.oversight.starlink.core.Lang
 import no.oversight.starlink.core.IOException
 import no.oversight.starlink.core.Limits
+import no.oversight.starlink.core.LineKind
 import no.oversight.starlink.core.LineLog
 import no.oversight.starlink.core.Lock
 import no.oversight.starlink.core.Minute
@@ -37,6 +40,7 @@ import no.oversight.starlink.core.Sample
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.Summary
 import no.oversight.starlink.core.Text
+import no.oversight.starlink.core.Weather
 import no.oversight.starlink.core.Words
 import no.oversight.starlink.core.en
 import no.oversight.starlink.core.mid
@@ -69,6 +73,18 @@ class Settings(val prefs: Prefs) {
     var logs: List<LineLog>
         get() = runCatching { logsFromJson(prefs.string("logs") ?: "[]") }.getOrDefault(emptyList())
         set(v) = prefs.put("logs", logsToJson(v))
+    /** Linja brukeren sier at loggen måler. Null til det er valgt. */
+    var line: LineKind?
+        get() = prefs.string("line").let { n -> LineKind.entries.firstOrNull { it.name == n } }
+        set(v) = if (v == null) prefs.remove("line") else prefs.put("line", v.name)
+    /** Om været skal være med. Null til brukeren har svart. */
+    var weather: Boolean?
+        get() = if (prefs.has("weather")) prefs.bool("weather", false) else null
+        set(v) = if (v == null) prefs.remove("weather") else prefs.put("weather", v)
+    /** Omtrentlig posisjon for værvarselet, «bredde,lengde» med to desimaler. */
+    var place: String?
+        get() = prefs.string("place")
+        set(v) { if (v == null) prefs.remove("place") else prefs.put("place", v); prefs.remove("weather_next"); prefs.remove("weather_modified") }
     var testStart: Long
         get() = prefs.long("test_start", 0)
         set(v) = prefs.put("test_start", v)
@@ -81,6 +97,8 @@ class Settings(val prefs: Prefs) {
         override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: Boolean) = prefs.put(key, value)
     }
 }
+
+fun kindOf(name: String?) = LineKind.entries.firstOrNull { it.name == name }
 
 /** Hjemmenettet. Alle målinger bindes hit, ellers ville telefonen brukt mobilnettet når Starlink er nede. */
 data class Lan(val net: Net, val gateway: String?, val wifi: Boolean, val rssi: Int?, val linkMbps: Int?)
@@ -111,6 +129,8 @@ data class Live(
     val speedPhase: String? = null,
     val speedNow: Float = 0f,
     val speedError: String? = null,
+    val weatherBusy: Boolean = false,
+    val weatherError: String? = null,
     /** Øker når noe nytt er lagret, så skjermene leser på nytt. */
     val rev: Int = 0,
 ) {
@@ -130,7 +150,7 @@ data class Live(
 
 /** Kjører målingene. Går så lenge appen er synlig eller tjenesten er på. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher: LanWatcher, private val alerts: Alerts) {
+class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher: LanWatcher, private val alerts: Alerts, private val locate: suspend () -> String?) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val single = io.limitedParallelism(1) // motoren og databasen tåler bare én om gangen
     private val _live = MutableStateFlow(Live())
@@ -141,6 +161,7 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
     val db: Db get() = if (settings.demo) demoDb else realDb
 
     private val lock = Lock()
+    private val forecasting = Mutex()
     private var visible = false
     private var service = false
     private var job: Job? = null
@@ -162,14 +183,17 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         if (visible || service) job = scope.launch { old?.join(); run() }
     }
 
-    fun setEnglish(on: Boolean) { settings.english = on; alerts.channels(); _live.update { it.copy(speedError = null) } }
+    fun setEnglish(on: Boolean) { settings.english = on; alerts.channels(); _live.update { it.copy(speedError = null, weatherError = null) } }
 
     fun setDemo(on: Boolean) {
         scope.launch {
             job?.let { it.cancel(); it.join() }
             withContext(single) {
                 settings.demo = on
-                if (on) DemoDish.seed(nowMs()).let { demoDb.seed(it.minutes, it.outages, it.speeds) }
+                if (on) DemoDish.seed(nowMs()).let {
+                    demoDb.seed(it.minutes, it.outages, it.speeds, it.weather)
+                    for (i in 0..6) demoDb.addUsage(Day.of(nowMs()) - i, (9 + i * 5 % 7) * 1_000_000_000L, (1 + i % 2) * 700_000_000L)
+                }
             }
             _live.value = Live(demo = on, service = service, rev = _live.value.rev + 1)
             restart()
@@ -178,19 +202,26 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
 
     suspend fun <T> read(f: (Db) -> T): T = withContext(io) { f(db) }
 
-    fun clearAll() { scope.launch(single) { db.clear(); if (!settings.demo) settings.logs = emptyList(); changed() } }
+    fun clearAll() { scope.launch(single) { db.clear(); if (!settings.demo) { settings.logs = emptyList(); settings.place = settings.place }; changed() } }
 
     // ---------- logg ----------
 
     /** Loggen som går, slik den er akkurat nå. */
     fun current(l: Live = _live.value, now: Long = nowMs()): LineLog =
-        LineLog(settings.name.ifBlank { defaultName(l) }, settings.testStart, minOf(now, settings.testStart + settings.testHours * 3_600_000L), l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty())
+        LineLog(settings.name.ifBlank { defaultName(l) }, settings.testStart, minOf(now, settings.testStart + settings.testHours * 3_600_000L), l.dish?.obstructedPct, l.dish?.let { "${it.hardware} ${it.software}".trim() }.orEmpty(), kind(l))
+
+    /** Linja som logges: det brukeren har valgt, ellers et forslag. */
+    fun kind(l: Live = _live.value) = settings.line ?: LineKind.guess(settings.name, l.dishKnown)
+
+    /** Linja enheten faktisk måler nå. Svarer antennen, er det Starlink, uansett hva loggen er satt til. */
+    fun measured(l: Live = _live.value) = if (l.dishFresh) LineKind.STARLINK else kind(l)
 
     fun defaultName(l: Live) = if (l.dishKnown) "Starlink" else tr("Dagens linje", "Current line")
 
     fun startLog() = lock.use {
         if (settings.testStart != 0L) return@use
         if (settings.name.isBlank()) settings.name = defaultName(_live.value)
+        settings.line = kind()
         settings.testStart = nowMs()
         changed()
         speedTest()
@@ -202,6 +233,7 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         settings.logs = listOf(current()) + settings.logs
         settings.testStart = 0
         settings.name = ""
+        settings.line = null
         changed()
     }
 
@@ -234,6 +266,7 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
                 launch { probeLoop(engine, demo, fake) }
                 launch { dishLoop(engine, store, demo, fake) }
                 if (!demo) launch { speedLoop(store) }
+                if (!demo) launch { while (true) { forecast(); delay(60_000) } }
             }
         } finally {
             withContext(NonCancellable + single) { engine.stop() }
@@ -371,12 +404,60 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         b.blocked?.takeIf { it != a?.blocked }?.let { log("Starlink har sperret linja" en "Starlink has blocked the line", "Årsak: ${it.no}. Se abonnementet i Starlink-appen." en "Cause: ${it.en}. Check the subscription in the Starlink app.", true) }
     }
 
+    // ---------- vær ----------
+
+    /** Slår været av eller på. Posisjonen hentes én gang, og slettes når været slås av. */
+    fun weather(on: Boolean, allowed: Boolean) {
+        if (!on) {
+            settings.weather = false
+            settings.place = null
+            _live.update { it.copy(weatherError = null, rev = it.rev + 1) }
+            return
+        }
+        if (_live.value.weatherBusy) return
+        _live.update { it.copy(weatherBusy = true, weatherError = null) }
+        scope.launch {
+            val place = if (allowed) locate() else null
+            settings.weather = if (place == null) null else true
+            if (place != null) settings.place = place
+            val error = when {
+                place != null -> null
+                else -> placeHelp(allowed)
+            }
+            _live.update { it.copy(weatherBusy = false, weatherError = error, rev = it.rev + 1) }
+            if (place != null) forecast()
+        }
+    }
+
+    /** Henter varselet når det forrige er gått ut. Går på nettet enheten bruker, også mobilnettet, og er ikke en del av målingen. */
+    private suspend fun forecast() = forecasting.withLock {
+        val place = settings.place ?: return@withLock
+        val p = settings.prefs
+        val now = nowMs()
+        // Er klokka stilt tilbake, skal ikke et gammelt tidspunkt stoppe varselet.
+        if (now < p.long("weather_next", 0).takeIf { it < now + 3 * Weather.HOUR }.let { it ?: 0 }) return@withLock
+        try {
+            val r = withContext(io) { Met.get(place, p.string("weather_modified")) }
+            withContext(single) {
+                if (settings.place != place) return@withContext // slått av eller flyttet imens
+                r.hours.filter { it.t >= Weather.hour(now) }.forEach(realDb::add)
+                p.put("weather_next", minOf(maxOf(r.expires, now + 30 * 60_000L) + (0..300_000L).random(), now + 2 * Weather.HOUR))
+                r.modified?.let { p.put("weather_modified", it) } ?: p.remove("weather_modified")
+            }
+            _live.update { it.copy(weatherError = null, rev = it.rev + 1) }
+        } catch (_: IOException) {
+            p.put("weather_next", now + 10 * 60_000L)
+            _live.update { it.copy(weatherError = tr("Fikk ikke hentet varselet. Prøver igjen om litt.", "Could not get the forecast. Trying again shortly.")) }
+        }
+    }
+
     // ---------- fartstest ----------
 
     fun speedTest() { scope.launch { speed(db) } }
 
-    private suspend fun speed(store: Db) {
-        if (speedBusy) return
+    /** Svarer om testen ble fullført. */
+    private suspend fun speed(store: Db): Boolean {
+        if (speedBusy) return false
         speedBusy = true
         _live.update { it.copy(speedPhase = tr("Starter", "Starting"), speedNow = 0f, speedError = null) }
         try {
@@ -394,9 +475,11 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
                 withContext(single) { store.add(r) }
             }
             changed()
+            return true
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             _live.update { it.copy(speedError = tr("Testen ble ikke fullført", "The test did not finish") + ": ${e.message ?: tr("ukjent feil", "unknown error")}") }
+            return false
         } finally {
             speedBusy = false
             _live.update { it.copy(speedPhase = null) }
@@ -405,25 +488,33 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
 
     /** Faste tester natt, dag og kveld. Kjøres på Starlink, eller på linja brukeren har bedt om å måle. */
     private suspend fun speedLoop(store: Db) {
-        var triedFor = 0L
+        var goal = ""
         var tries = 0
+        var next = 0L
         while (true) {
             delay(60_000)
-            if (_live.value.mode != Mode.OK) continue
-            // En logg skal ha minst én fartstest. Ble den første avbrutt, prøves det igjen, men høyst tre ganger.
-            val log = settings.testStart
-            if (log > 0 && !speedBusy && store.speeds(log, Long.MAX_VALUE).isEmpty()) {
-                if (triedFor != log) { triedFor = log; tries = 0 }
-                if (tries++ < 3) { speed(store); continue }
-            }
-            if (!settings.autoSpeed) continue
+            if (_live.value.mode != Mode.OK || speedBusy) continue
             val now = nowMs()
-            val slot = SLOTS.lastOrNull { Day.hour(now) in it until it + 3 } ?: continue
-            val key = "${Day.of(now)}-$slot"
-            if (settings.prefs.string("speed_slot") == key) continue
-            settings.prefs.put("speed_slot", key)
-            speed(store)
+            // En logg skal ha minst én fartstest, også når den ved start ble avbrutt.
+            val log = settings.testStart
+            val slot = if (settings.autoSpeed) slotKey() else null
+            val want = when {
+                log > 0 && store.speeds(log, Long.MAX_VALUE).isEmpty() -> "log-$log"
+                slot != null && settings.prefs.string("speed_slot") != slot -> slot
+                else -> continue
+            }
+            if (want != goal) { goal = want; tries = 0; next = 0 }
+            if (now < next || tries >= WAIT.size) continue
+            // Fartstjeneren kan svare at det er for mange forespørsler, så det ventes lenger for hvert forsøk.
+            next = now + WAIT[tries++] * 60_000L
+            if (speed(store) && slot != null) settings.prefs.put("speed_slot", slot)
         }
+    }
+
+    /** Døgnets faste tester, for eksempel «2026-12-30-20». Null utenom tidsrommene. */
+    private fun slotKey(): String? {
+        val now = nowMs()
+        return SLOTS.lastOrNull { Day.hour(now) in it until it + 3 }?.let { "${Day.of(now)}-$it" }
     }
 
     private companion object {
@@ -431,5 +522,6 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         const val HISTORY = 5 * 60_000L
         const val LIVE_POINTS = 200
         val SLOTS = listOf(3, 12, 20)
+        val WAIT = listOf(3, 10, 30, 60) // minutter etter hvert forsøk
     }
 }

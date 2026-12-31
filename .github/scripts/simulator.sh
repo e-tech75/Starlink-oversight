@@ -8,6 +8,7 @@ d=json.load(sys.stdin)["devices"]
 print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if x["name"]==sys.argv[1]][-1])' "$device") || exit 1
 xcrun simctl bootstatus "$udid" -b >/dev/null
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+xcrun simctl location "$udid" set 59.91,10.75
 export TEST_RUNNER_SHOTS="$PWD/bilder/$size"; mkdir -p "$TEST_RUNNER_SHOTS"
 xcodebuild test -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destination "id=$udid" \
   -derivedDataPath build/xcode -parallel-testing-enabled NO > xcode.log 2>&1
