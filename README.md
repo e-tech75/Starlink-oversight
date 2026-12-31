@@ -2,6 +2,7 @@
 
 Måler internettlinja hjemme, enten du har fiber eller Starlink, viser hvor feilen ligger, og lager en rapport der to linjer kan
 sammenlignes. Med Starlink leser appen også antennen. Android-app for telefon og nettbrett.
+En utgave for iPhone og iPad er under arbeid, og ligger ikke i App Store ennå.
 
 Uavhengig av SpaceX. Starlink er et varemerke for SpaceX.
 
@@ -9,7 +10,7 @@ Uavhengig av SpaceX. Starlink er et varemerke for SpaceX.
 
 Last ned nyeste APK under [Releases](../../releases/latest), åpne fila på enheten, og tillat installasjon når Android spør.
 Etter det oppdaterer du fra info-knappen i appen.
-Krever Android 8 eller nyere. Testet i emulator mot en simulert antenne, ikke mot en ekte antenne ennå.
+Krever Android 8 eller nyere. I daglig bruk med en ekte antenne. Hver versjon testes i emulator mot en simulert antenne.
 
 ## Funksjoner
 
@@ -42,6 +43,13 @@ gradle :app:assembleRelease
 
 Med en `keystore.properties` i rotmappa (`storeFile`, `storePassword`, `keyAlias`) signeres appen med egen nøkkel.
 Oppdateringer må signeres med samme nøkkel. Nøkkelen skal aldri legges i repoet.
+
+iOS-appen ligger i `ios/`, og deler måling og skjermer med Android (`core/src/shared` og `app/src/shared`).
+Den krever Mac med Xcode, og bygges i GitHub Actions:
+
+```
+xcodebuild build -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO
+```
 
 Merge til `main` tester, signerer og publiserer `v0.2.<byggenummer>` under Releases.
 
