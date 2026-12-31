@@ -414,12 +414,13 @@ fun DishScreen(l: Live, m: Monitor, pad: PaddingValues) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     TurnDial(a.turn, a.good, Modifier.size(110.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(if (a.good) Grade.GOOD else Grade.OK); Text(if (a.good) tr("  Retningen er god", "  Direction is good") else tr("  Bør justeres", "  Needs adjusting"), fontWeight = FontWeight.SemiBold) }
-                        Text(if (abs(a.turn) <= 5) tr("Dreining: ingen nødvendig", "Rotation: none needed") else tr("Drei", "Turn") + " ${abs(a.turn).roundToInt()}° ${if (a.turn > 0) tr("med klokka", "clockwise") else tr("mot klokka", "anticlockwise")}")
-                        Text(if (abs(a.tilt) <= 5) tr("Helling: ingen nødvendig", "Tilt: none needed") else tr("Pek", "Point") + " ${abs(a.tilt).roundToInt()}° ${if (a.tilt > 0) tr("høyere", "higher") else tr("lavere", "lower")}")
+                        Row(verticalAlignment = Alignment.CenterVertically) { GradeIcon(if (a.good) Grade.GOOD else Grade.OK); Text(if (a.good) tr("  Retningen er god", "  Direction is good") else if (d.obstructionValidS < MAPPED) tr("  Antennen kalibreres", "  The dish is calibrating") else tr("  Kan finjusteres", "  Can be fine-tuned"), fontWeight = FontWeight.SemiBold) }
+                        Text(if (a.good || abs(a.turn) <= 5) tr("Dreining: ingen nødvendig", "Rotation: none needed") else tr("Drei", "Turn") + " ${abs(a.turn).roundToInt()}° ${if (a.turn > 0) tr("med klokka", "clockwise") else tr("mot klokka", "anticlockwise")}")
+                        Text(if (a.good || abs(a.tilt) <= 5) tr("Helling: ingen nødvendig", "Tilt: none needed") else tr("Pek", "Point") + " ${abs(a.tilt).roundToInt()}° ${if (a.tilt > 0) tr("høyere", "higher") else tr("lavere", "lower")}")
                     }
                 }
-                Note(tr("Sett ovenfra. Oppdateres hvert annet sekund mens du justerer, men antennen kan bruke litt tid på å merke endringen. Inntil 5° avvik regnes som bra her.", "Seen from above. Updates every two seconds while you adjust, but the dish may take a moment to notice the change. Up to 5° off counts as good here."))
+                Note(tr("Sett ovenfra. Oppdateres hvert annet sekund mens du justerer, men antennen kan bruke litt tid på å merke endringen. Avvik på himmelen: ${T.num(a.off, "", 1)}°. Inntil 5° regnes som bra her, en grense appen har valgt selv.", "Seen from above. Updates every two seconds while you adjust, but the dish may take a moment to notice the change. Off by ${T.num(a.off, "", 1)}° in the sky. Up to 5° counts as good here, a limit chosen by this app."))
+                if (!a.good) Note(tr("Sier Starlink-appen at retningen er riktig, gjelder den. Vent til kalibreringen er ferdig før du flytter antennen.", "If the Starlink app says the direction is right, go by that. Wait until calibration is finished before you move the dish."))
             }
         }
 
