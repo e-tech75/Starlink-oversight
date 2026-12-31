@@ -143,7 +143,7 @@ fun Dial(big: String, unit: String, title: String, sub: String, part: Float, gra
         else -> Color(0xFF8FD0FF) to if (t.night) Color(0xFF3F92FF) else Color(0xFF1667E0)
     }
     Box(modifier.fillMaxWidth(), Alignment.Center) {
-        BoxWithConstraints(Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1.04f), Alignment.Center) {
+        BoxWithConstraints(Modifier.widthIn(max = 320.dp).aspectRatio(1.04f), Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val mid = Offset(size.width / 2, size.height / 2)
                 val orbit = size.minDimension / 2 - 8.dp.toPx()

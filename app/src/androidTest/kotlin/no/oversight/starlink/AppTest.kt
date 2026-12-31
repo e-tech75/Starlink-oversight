@@ -124,6 +124,14 @@ class AppTest {
         if (rule.activity.resources.configuration.screenWidthDp >= 1200) {
             fun left(t: String) = rule.onNodeWithText(t).fetchSemanticsNode().boundsInRoot.left
             assertEquals("Ping skal ligge under været", left("Været"), left("Ping akkurat nå"), 1f)
+            // Hele Nå skal være synlig uten å rulle.
+            for (t in listOf("Måler: Starlink", "Veien ut", "Trafikk gjennom antennen", "Hindret, mest mot nordvest", "Fartstest", "Test farten", "Siste døgn", "Målt", "Oppdiktet varsel", "Ping akkurat nå")) {
+                val n = rule.onNodeWithText(t).assertIsDisplayed().fetchSemanticsNode()
+                assertTrue("$t er kuttet: ${n.boundsInRoot} ${n.size}", n.boundsInRoot.height >= n.size.height - 2 && n.boundsInRoot.width >= n.size.width - 2)
+            }
+            val bottom = rule.activity.window.decorView.height - ViewCompat.getRootWindowInsets(rule.activity.window.decorView)!!.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            for (t in listOf("Trafikk gjennom antennen", "Målt")) assertTrue("$t ligger bak knappene", rule.onNodeWithText(t).fetchSemanticsNode().boundsInWindow.bottom <= bottom)
+            assertTrue("Kuppelen er for liten", rule.onNode(hasContentDescription("Himmelen over antennen", substring = true)).fetchSemanticsNode().size.height / rule.activity.resources.displayMetrics.density > 150)
             assertEquals("Trafikk skal ligge under veien ut", left("Veien ut"), left("Trafikk gjennom antennen"), 1f)
         }
         for (t in listOf("Nå", "Brudd", "Antenne", "Statistikk", "Logg")) { open(t); shot("demo-$t".replace("å", "aa")) }
@@ -204,6 +212,10 @@ class AppTest {
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Himmelen over antennen"))
         rule.onNode(hasContentDescription("Himmelen over antennen", substring = true)).assertIsDisplayed()
         shot("kuppel")
+        rule.onNode(hasContentDescription("Forklar kuppelen")).performClick()
+        rule.waitUntilAtLeastOneExists(hasText("Dra for å snu", substring = true), 5_000); shot("kuppel-hjelp")
+        rule.onNodeWithText("Lukk").performClick()
+        rule.waitUntilDoesNotExist(hasText("Dra for å snu", substring = true), 5_000)
         open("Antenne")
         rule.waitUntilAtLeastOneExists(hasContentDescription("Himmelen over antennen", substring = true), 10_000)
         shot("kuppel-antenne")
@@ -295,6 +307,7 @@ class AppTest {
         for (gone in listOf(emptySet(), setOf(Spot.SKY), setOf(Spot.WEATHER), setOf(Spot.SKY, Spot.WEATHER), setOf(Spot.ALWAYS))) {
             val has = Spot.entries.toSet() - gone
             assertEquals("Uten $gone", has.sorted(), Spot.lanes(has).flatten().sorted())
+            assertEquals("Ett bilde uten $gone", has.sorted(), Spot.board(has).flatten().sorted())
         }
     }
 

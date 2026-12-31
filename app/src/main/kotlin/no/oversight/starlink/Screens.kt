@@ -20,18 +20,23 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Cable
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.SatelliteAlt
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,6 +67,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -94,6 +100,7 @@ import no.oversight.starlink.core.mid
 import no.oversight.starlink.core.tr
 
 private const val DAY = 86_400_000L
+private const val MAPPED = 12 * 3600 // sekunder før kartet over himmelen er til å stole på
 private val clock = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 private val short get() = DateTimeFormatter.ofPattern(tr("d. MMM HH:mm", "d MMM HH:mm"), Lang.locale)
 private fun date(d: LocalDate) = if (Lang.english) DateTimeFormatter.ofPattern("d MMM", Lang.locale).format(d) else "${d.dayOfMonth}.${d.monthValue}"
@@ -109,6 +116,14 @@ enum class Spot {
     DIAL, SKY, WEATHER, WAY, PING, TRAFFIC, DAY, SPEED, ALWAYS;
 
     companion object {
+        /** Alt på ett skjermbilde. [stretch] tar plassen som er igjen i kolonnen. */
+        fun board(has: Set<Spot>): List<List<Spot>> = (
+            if (SKY in has) listOf(listOf(DIAL, WAY, TRAFFIC), listOf(SKY, SPEED, DAY), listOf(WEATHER, PING, ALWAYS))
+            else listOf(listOf(DIAL, DAY), listOf(WEATHER, PING, ALWAYS), listOf(WAY, TRAFFIC, SPEED))
+            ).map { lane -> lane.filter { it in has } }
+
+        val stretch = setOf(DIAL, SKY, PING)
+
         /** Faste plasser i tre kolonner, så de blir omtrent like høye. Med kuppelen er det ett høyt kort mer. */
         fun lanes(has: Set<Spot>): List<List<Spot>> = when {
             SKY in has -> listOf(listOf(DIAL, WAY, TRAFFIC), listOf(SKY, SPEED, ALWAYS), listOf(WEATHER, PING, DAY))
@@ -118,18 +133,27 @@ enum class Spot {
     }
 }
 
-private class Card(val title: String?, val body: @Composable ColumnScope.() -> Unit)
+private class Card(val title: String?, val action: (@Composable () -> Unit)?, val body: @Composable ColumnScope.() -> Unit)
 
 @Composable
-fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
+fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val sum by dbState(m, l.rev, l.demo, null as Summary?) { System.currentTimeMillis().let { n -> load(it, n - DAY, n) } }
     val sky24 by dbState(m, l.rev, l.demo, emptyList<Weather>()) { System.currentTimeMillis().let { n -> it.weather(n, n + DAY) } }
     var always by remember { mutableStateOf(m.settings.alwaysOn) }
     val setAlways = rememberAlwaysOn(m) { always = it }
     val grade = l.grade()
 
+    // Tre kolonner fra samme bredde som rutenettet selv bruker.
+    val dir = LocalLayoutDirection.current
+    val wide = maxWidth - pad.calculateStartPadding(dir) - pad.calculateEndPadding(dir) - 28.dp >= 330.dp * 3 + 24.dp
+    // På et liggende nettbrett får alt plass på ett bilde. Mangler det litt i høyden, krympes det, som for loggen.
+    val room = (maxHeight - pad.calculateBottomPadding() - 18.dp).coerceAtMost(860.dp)
+    val shrink = (room / (610.dp * (1 + 0.6f * (LocalDensity.current.fontScale - 1).coerceAtLeast(0f)))).coerceAtMost(1f)
+    val tight = wide && shrink >= 0.75f && (l.mode == Mode.OK || l.mode == Mode.DOWN)
+
     val cards = LinkedHashMap<Spot, Card>().apply {
-        fun card(spot: Spot, title: String?, body: @Composable ColumnScope.() -> Unit) { put(spot, Card(title, body)) }
+        fun card(spot: Spot, title: String?, action: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) { put(spot, Card(title, action, body)) }
+        fun ColumnScope.rest() = if (tight) Modifier.weight(1f) else Modifier
 
         card(Spot.DIAL, null) {
             if (l.mode == Mode.OK || l.mode == Mode.DOWN) {
@@ -144,11 +168,11 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
                     l.ping?.roundToInt()?.toString() ?: "...", "ms ping",
                     when (grade) { Grade.GOOD -> tr("Linja er god", "The line is good"); Grade.OK -> tr("Linja er litt treg", "The line is a bit slow"); Grade.BAD -> tr("Linja er treg", "The line is slow"); Grade.NONE -> tr("Linja er oppe", "The line is up") },
                     sum?.takeIf { it.enough }?.let { "${T.uptime(it.uptimePct)} ${tr("oppetid\nsiste døgn", "uptime\nlast 24 h")}" } ?: "Jitter ${T.num(l.jitter, "ms")}",
-                    (l.ping ?: 0f) / 100f, grade, l.pings.size,
+                    (l.ping ?: 0f) / 100f, grade, l.pings.size, rest(),
                 )
                 Mode.DOWN -> {
                     val since = l.outageSince ?: 0
-                    Dial(T.duration((l.pings.lastOrNull()?.first ?: since) - since), tr("uten nett", "offline"), tr("Linja er nede", "The line is down"), tr("Siden", "Since") + " ${clock.at(since)}", 1f, Grade.BAD, l.pings.size)
+                    Dial(T.duration((l.pings.lastOrNull()?.first ?: since) - since), tr("uten nett", "offline"), tr("Linja er nede", "The line is down"), tr("Siden", "Since") + " ${clock.at(since)}", 1f, Grade.BAD, l.pings.size, rest())
                     Text(tr("Trolig årsak", "Likely cause") + ": ${l.outageCause?.title?.mid() ?: tr("ukjent", "unknown")}", fontWeight = FontWeight.SemiBold)
                     Note(l.outageCause?.advice.orEmpty())
                 }
@@ -180,15 +204,14 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
 
         val sky = l.map
         val dish = l.dish
-        if (sky != null && dish != null) card(Spot.SKY, tr("Himmelen over antennen", "The sky above the dish")) {
-            SkyDome(sky, dish, l.dishFresh)
+        if (sky != null && dish != null) card(Spot.SKY, tr("Himmelen over antennen", "The sky above the dish"), { SkyHelp(sky, dish) }) {
+            SkyDome(sky, dish, l.dishFresh, rest(), tight)
             val side = remember(sky, Lang.english) { sky.blockedToward() }
+            val early = dish.obstructionValidS < MAPPED
             Fact(
-                if (side == null) tr("Hindret", "Obstructed") else tr("Hindret, mest mot $side", "Obstructed, mostly to the $side"),
+                (if (early) tr("Hindret så langt", "Obstructed so far") else tr("Hindret", "Obstructed")) + if (side == null) "" else tr(", mest mot $side", ", mostly to the $side"),
                 T.num(dish.obstructedPct, "%", 1), Limits.obstruction(dish.obstructedPct),
             )
-            if (dish.obstructionValidS < 12 * 3600) Note(tr("Kuppelen fylles ut mens antennen kartlegger himmelen. Vent til minst tolv timer før du konkluderer.", "The dome fills in while the dish maps the sky. Wait at least twelve hours before you conclude."))
-            DomeNote(sky, dish)
         }
 
         if (l.demo || m.settings.weather != false) card(Spot.WEATHER, tr("Været", "Weather")) { WeatherBody(l, m, sky24) }
@@ -216,54 +239,79 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) {
         }
 
         card(Spot.PING, tr("Ping akkurat nå", "Ping right now")) {
-            LineChart(l.pings.map { Pt(it.first, it.second) }, "ms", 15_000, tr("Ping de siste minuttene", "Ping over the last few minutes"), { clock.at(it) }, tr("Bra under", "Good below") to 60f)
+            LineChart(l.pings.map { Pt(it.first, it.second) }, "ms", 15_000, tr("Ping de siste minuttene", "Ping over the last few minutes"), { clock.at(it) }, tr("Bra under", "Good below") to 60f, rest(), tight)
         }
 
         card(Spot.TRAFFIC, tr("Trafikk gjennom antennen", "Traffic through the dish")) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Tile(tr("Ned", "Down"), T.num(l.dish?.downMbps, "Mbit/s", 1)); Tile(tr("Opp", "Up"), T.num(l.dish?.upMbps, "Mbit/s", 1))
             }
-            Note(tr("Det hele huset bruker akkurat nå. Kjør en fartstest for å se hva linja kan gi.", "What the whole house is using right now. Run a speed test to see what the line can deliver."))
+            if (!tight) Note(tr("Det hele huset bruker akkurat nå. Kjør en fartstest for å se hva linja kan gi.", "What the whole house is using right now. Run a speed test to see what the line can deliver."))
         }
 
         card(Spot.DAY, tr("Siste døgn", "Last 24 hours")) {
             val s = sum
             if (s == null || !s.enough) Note(tr("Kommer når det er målt i minst ti minutter.", "Appears after at least ten minutes of measuring."))
             else {
-                Fact(tr("Oppetid", "Uptime"), T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
+                if (!tight) Fact(tr("Oppetid", "Uptime"), T.uptime(s.uptimePct), Limits.uptime(s.uptimePct))
                 Fact(tr("Brudd på linja", "Line outages"), if (s.outages.isEmpty()) tr("ingen", "none") else "${s.outages.size}, ${T.duration(s.downtimeMs)}")
                 Fact(tr("Pakketap", "Packet loss"), T.num(s.lossPct, "%", 1), Limits.loss(s.lossPct))
                 Fact(tr("Målt", "Measured"), "${T.num(s.coveragePct, "%")} ${tr("av døgnet", "of the day")}")
             }
         }
 
-        card(Spot.SPEED, tr("Fartstest", "Speed test")) { SpeedBody(l, m) }
+        card(Spot.SPEED, tr("Fartstest", "Speed test"), if (!tight) null else ({
+            Button({ m.speedTest() }, enabled = l.mode == Mode.OK && l.speedPhase == null, contentPadding = PaddingValues(horizontal = 16.dp)) { Text(tr("Test farten", "Test the speed"), maxLines = 1) }
+        })) { SpeedBody(l, m, tight = tight) }
 
         if (!always && !l.demo) card(Spot.ALWAYS, tr("Følg med hele døgnet", "Watch around the clock")) {
-            Note(tr("Nå måler appen bare mens den er åpen. Slå på døgnmåling på enheten som står hjemme, helst et nettbrett på lader.", "The app now measures only while it is open. Turn on 24/7 measuring on the device that stays at home, ideally a tablet on its charger."))
+            if (!tight) Note(tr("Nå måler appen bare mens den er åpen. Slå på døgnmåling på enheten som står hjemme, helst et nettbrett på lader.", "The app now measures only while it is open. Turn on 24/7 measuring on the device that stays at home, ideally a tablet on its charger."))
             Action(tr("Slå på døgnmåling", "Turn on 24/7 measuring")) { setAlways(true) }
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Samme grense som rutenettet selv bruker for tre kolonner.
-        val d = LocalLayoutDirection.current
-        val wide = maxWidth - pad.calculateStartPadding(d) - pad.calculateEndPadding(d) - 28.dp >= 330.dp * 3 + 24.dp
-        Cards(pad) {
-            if (wide) item(span = StaggeredGridItemSpan.FullLine) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Spot.lanes(cards.keys).forEach { lane ->
-                        Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) { lane.forEach { spot -> key(spot) { cards.getValue(spot).let { GlassCard(it.title, it.body) } } } }
+    Cards(pad) {
+        if (tight) item(span = StaggeredGridItemSpan.FullLine) {
+            val real = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(real.density * shrink, real.fontScale)) {
+                Row(Modifier.height(room / shrink), Arrangement.spacedBy(12.dp)) {
+                    Spot.board(cards.keys).forEach { lane ->
+                        Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
+                            lane.forEach { spot -> key(spot) { cards.getValue(spot).let { GlassCard(it.title, if (spot in Spot.stretch) Modifier.weight(1f) else Modifier, true, it.action, it.body) } } }
+                        }
                     }
                 }
             }
-            else cards.values.forEach { card(it.title, body = it.body) }
         }
+        else if (wide) item(span = StaggeredGridItemSpan.FullLine) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Spot.lanes(cards.keys).forEach { lane ->
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) { lane.forEach { spot -> key(spot) { cards.getValue(spot).let { GlassCard(it.title, action = it.action, body = it.body) } } } }
+                }
+            }
+        }
+        else cards.values.forEach { card(it.title, action = it.action, body = it.body) }
     }
 }
 
+/** Forklaringen til kuppelen. Ligger bak en knapp, så kortet holder seg lite. */
 @Composable
-private fun ColumnScope.SpeedBody(l: Live, m: Monitor, since: Long = 0) {
+private fun SkyHelp(sky: ObstructionMap, dish: DishStatus) {
+    var show by remember { mutableStateOf(false) }
+    IconButton({ show = true }, Modifier.size(32.dp)) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, tr("Forklar kuppelen", "Explain the dome"), Modifier.size(22.dp), tint = LocalTokens.current.ink2) }
+    if (show) AlertDialog(
+        { show = false }, { TextButton({ show = false }) { Text(tr("Lukk", "Close")) } }, title = { Text(tr("Himmelen over antennen", "The sky above the dish")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DomeNote(sky, dish)
+                if (dish.obstructionValidS < MAPPED) Note(tr("Kuppelen fylles ut mens antennen kartlegger himmelen. Vent til minst tolv timer før du konkluderer.", "The dome fills in while the dish maps the sky. Wait at least twelve hours before you conclude."))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ColumnScope.SpeedBody(l: Live, m: Monitor, since: Long = 0, tight: Boolean = false) {
     val last by dbState(m, l.rev, l.demo to since, null as Speed?) { it.speeds(since, Long.MAX_VALUE).firstOrNull() }
     if (l.speedPhase != null) {
         Tile(l.speedPhase, T.num(l.speedNow, "Mbit/s"))
@@ -271,7 +319,14 @@ private fun ColumnScope.SpeedBody(l: Live, m: Monitor, since: Long = 0) {
     } else {
         last?.let {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { Tile(tr("Ned", "Down"), T.num(it.down, "Mbit/s")); Tile(tr("Opp", "Up"), T.num(it.up, "Mbit/s")) }
-            Note(tr("Målt", "Measured") + " ${short.at(it.t)}")
+            if (!tight) Note(tr("Målt", "Measured") + " ${short.at(it.t)}")
+        }
+        if (tight) {
+            Text(
+                l.speedError ?: ((last?.let { tr("Målt", "Measured") + " ${short.at(it.t)}. " } ?: "") + tr("En test bruker 200 til 500 MB.", "One test uses 200 to 500 MB.")),
+                color = LocalTokens.current.ink2, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            return
         }
         l.speedError?.let { Note(it) }
         Action(tr("Test farten", "Test the speed"), enabled = l.mode == Mode.OK) { m.speedTest() }

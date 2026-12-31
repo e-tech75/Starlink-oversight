@@ -329,14 +329,19 @@ fun Cards(pad: PaddingValues, content: LazyStaggeredGridScope.() -> Unit) = Lazy
     verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp), content = content,
 )
 
-fun LazyStaggeredGridScope.card(title: String?, full: Boolean = false, body: @Composable ColumnScope.() -> Unit) =
+fun LazyStaggeredGridScope.card(title: String?, full: Boolean = false, action: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) =
     item(span = if (full) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane) {
-        GlassCard(title, body)
+        GlassCard(title, action = action, body = body)
     }
 
 @Composable
-fun GlassCard(title: String?, body: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
-    if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+fun GlassCard(title: String?, modifier: Modifier = Modifier, small: Boolean = false, action: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.fillMaxWidth().glass().padding(horizontal = 18.dp, vertical = if (small) 12.dp else 18.dp), Arrangement.spacedBy(if (small) 6.dp else 8.dp),
+) {
+    if (title != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        action?.invoke()
+    }
     body()
 }
 
