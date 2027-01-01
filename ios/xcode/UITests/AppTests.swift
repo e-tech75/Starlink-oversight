@@ -68,11 +68,11 @@ final class AppTests: XCTestCase {
     private func bytt(_ id: String) {
         var feil = 0
         let want = [("Nå", "Veien ut"), ("Brudd", "Hvor feilen lå"), ("Antenne", "Sikt mot himmelen"), ("Statistikk", "Siste døgn"), ("Logg", "Lagre på enheten"), ("Innstillinger", "Utseende")]
-        for r in 0..<3 {
+        for r in 0..<4 {
             start("-lang", "no", "-look", "NIGHT", "-demo", "1")
             see("Linja er", 60)
             if r % 2 == 0 { sleep(3) }
-            for (i, (n, t)) in want.enumerated() {
+            for (i, (n, t)) in (want + want).enumerated() {
                 open(n)
                 let t0 = Date()
                 let ok = find(t).waitForExistence(timeout: n == "Logg" ? 40 : 12)
@@ -90,6 +90,10 @@ final class AppTests: XCTestCase {
     func testByttB() { bytt("B") }
     func testByttC() { bytt("C") }
     func testByttD() { bytt("D") }
+    func testByttE() { bytt("E") }
+    func testByttF() { bytt("F") }
+    func testByttG() { bytt("G") }
+    func testByttH() { bytt("H") }
 
     func testAntenneOgMaaling() {
         start("-lang", "no")

@@ -12,7 +12,7 @@ xcrun simctl bootstatus "$udid" -b >/dev/null
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 xcrun simctl location "$udid" set 59.91,10.75
 export TEST_RUNNER_SHOTS="$PWD/bilder/$size"; mkdir -p "$TEST_RUNNER_SHOTS"
-xcodebuild test -only-testing:UITests/AppTests/testByttA -only-testing:UITests/AppTests/testByttB -only-testing:UITests/AppTests/testByttC -only-testing:UITests/AppTests/testByttD -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destination "id=$udid" \
+xcodebuild test -only-testing:UITests/AppTests/testByttA -only-testing:UITests/AppTests/testByttB -only-testing:UITests/AppTests/testByttC -only-testing:UITests/AppTests/testByttD -only-testing:UITests/AppTests/testByttE -only-testing:UITests/AppTests/testByttF -only-testing:UITests/AppTests/testByttG -only-testing:UITests/AppTests/testByttH -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destination "id=$udid" \
   -derivedDataPath build/xcode -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 -default-test-execution-time-allowance 600 2>&1 |
   tee xcode.log | grep --line-buffered -E "Test Case .*(started|passed|failed)|exceeded|BUILD|TEST BUILD|^BYTT|^TRE"
 code=${PIPESTATUS[0]}
