@@ -64,6 +64,33 @@ final class AppTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
     }
 
+    /// Bytter side mange ganger fra kald start, og noterer hver gang innholdet mangler.
+    private func bytt(_ id: String) {
+        var feil = 0
+        let want = [("Nå", "Veien ut"), ("Brudd", "Hvor feilen lå"), ("Antenne", "Sikt mot himmelen"), ("Statistikk", "Siste døgn"), ("Logg", "Lagre på enheten"), ("Innstillinger", "Utseende")]
+        for r in 0..<3 {
+            start("-lang", "no", "-look", "NIGHT", "-demo", "1")
+            see("Linja er", 60)
+            if r % 2 == 0 { sleep(3) }
+            for (i, (n, t)) in want.enumerated() {
+                open(n)
+                let t0 = Date()
+                let ok = find(t).waitForExistence(timeout: n == "Logg" ? 40 : 12)
+                print("BYTT \(id) \(r) \(n) \(ok ? "ok" : "TOM") \(String(format: "%.1f", Date().timeIntervalSince(t0)))")
+                if !ok {
+                    feil += 1
+                    shot("tom-\(id)-\(r)-\(i)")
+                    for l in app.debugDescription.split(separator: "\n").prefix(70) { print("TRE \(id)\(r)\(i) \(l.prefix(200))") }
+                }
+            }
+        }
+        XCTAssertEqual(feil, 0, "Tomme sider")
+    }
+    func testByttA() { bytt("A") }
+    func testByttB() { bytt("B") }
+    func testByttC() { bytt("C") }
+    func testByttD() { bytt("D") }
+
     func testAntenneOgMaaling() {
         start("-lang", "no")
         see("Linja er", 60)

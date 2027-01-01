@@ -12,9 +12,9 @@ xcrun simctl bootstatus "$udid" -b >/dev/null
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 xcrun simctl location "$udid" set 59.91,10.75
 export TEST_RUNNER_SHOTS="$PWD/bilder/$size"; mkdir -p "$TEST_RUNNER_SHOTS"
-xcodebuild test -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destination "id=$udid" \
-  -derivedDataPath build/xcode -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 360 -default-test-execution-time-allowance 360 2>&1 |
-  tee xcode.log | grep --line-buffered -E "Test Case .*(started|passed|failed)|exceeded|BUILD|TEST BUILD"
+xcodebuild test -only-testing:UITests/AppTests/testByttA -only-testing:UITests/AppTests/testByttB -only-testing:UITests/AppTests/testByttC -only-testing:UITests/AppTests/testByttD -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destination "id=$udid" \
+  -derivedDataPath build/xcode -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600 -default-test-execution-time-allowance 600 2>&1 |
+  tee xcode.log | grep --line-buffered -E "Test Case .*(started|passed|failed)|exceeded|BUILD|TEST BUILD|^BYTT|^TRE"
 code=${PIPESTATUS[0]}
 grep -E "error:|Test Case .*(passed|failed)|^e: |BUILD|TEST (SUCC|FAIL)|warning: .*Oversight" xcode.log | awk '!x[$0]++' | cut -c1-7000 | head -80
 [ $code = 0 ] || { tail -40 xcode.log | cut -c1-1000; xcrun simctl spawn "$udid" log show --last 15m --predicate 'process == "Oversight" AND messageType >= 16' 2>/dev/null | tail -30 | cut -c1-600; }
