@@ -360,7 +360,7 @@ fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
     var shortOnes by rememberSaveable { mutableStateOf(false) }
     val share = rememberShare()
     val all by dbState(m, l.rev, days to l.demo, emptyList<Outage>()) { nowMs().let { n -> it.outages(n - days * DAY, n) } }
-    val events by dbState(m, l.rev, l.demo, emptyList<Event>()) { it.events(30) }
+    val events by dbState(m, l.rev, l.demo, emptyList<Event>()) { it.events(200).withoutRepeats().take(30) }
     val app = all.filter { !it.fromDish }
     val merged = all.filter { d -> !d.fromDish || app.none { it.overlaps(d.start, d.end) } }
     val brief = merged.count { it.durationMs < 3000 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
+import no.oversight.starlink.core.DishAlert
 import no.oversight.starlink.core.DishParser
 import no.oversight.starlink.core.explain
 import no.oversight.starlink.core.Cause
@@ -362,7 +363,6 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         var client: DishSource? = null
         var lastHistory = 0L
         var fails = 0
-        var before: DishStatus? = null
         try {
             while (isActive) {
                 val lan = watcher.lan.value
@@ -379,8 +379,7 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
                 if (src != null) withContext(single) { engine.onDish(nowMs(), s) }
                 if (s != null) {
                     fails = 0
-                    if (!demo) withContext(single) { compare(before, s, store) }
-                    before = s
+                    if (!demo) withContext(single) { compare(s, store) }
                     _live.update { it.copy(dish = s, dishKnown = true, dishFresh = true, dishMissing = false, mode = if (it.mode == Mode.NOT_STARLINK) Mode.OK else it.mode) }
                     if (now - lastHistory > HISTORY) {
                         lastHistory = now
@@ -417,7 +416,7 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
     }
 
     /** Logger endringer på antennen, og varsler om dem som betyr noe. */
-    private fun compare(a: DishStatus?, b: DishStatus, store: Db) {
+    private fun compare(b: DishStatus, store: Db) {
         fun log(title: Words, text: Words, notify: Boolean) {
             store.add(Event(nowMs(), title, text))
             if (notify) alerts.event(title.text, text.text)
@@ -426,24 +425,34 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         val p = settings.prefs
         val sw = p.string("sw")
         val booted = b.uptimeS?.let { nowMs() - it * 1000 }
-        // Har den startet bare én gang siden sist, og programvaren er ny, var det oppdateringen som ga omstarten.
-        val update = b.bootReason == DishParser.UPDATE || sw != null && b.software.isNotEmpty() && b.software != sw && b.bootCount == p.int("boots", -1) + 1
-        if (update && booted != null && abs(booted - p.long("updated", 0)) > 30_000) p.put("updated", booted)
+        // Antennen oppgir ikke alltid årsaken. Ventet en oppdatering da den startet, og gjør den ikke det lenger, var det den.
+        fun near(key: String) = booted != null && abs(booted - p.long(key, 0)) <= 30_000
+        if (booted != null && !near("boot_seen") && DishAlert.INSTALL_PENDING !in b.alerts) {
+            val once = sw != null && b.software.isNotEmpty() && b.software != sw && b.bootCount == p.int("boots", -1) + 1
+            if (b.bootReason == DishParser.UPDATE || b.bootReason == null && (once || store.events(200).waiting(DishAlert.INSTALL_PENDING, booted))) p.put("updated", booted)
+            p.put("boot_seen", booted)
+        }
+        val update = near("updated")
         if (b.software.isNotEmpty() && b.software != sw) {
             if (sw != null) log("Ny programvare i antennen" en "New dish software", "Fra $sw til ${b.software}. Følg med på ping og fart de neste dagene." en "From $sw to ${b.software}. Keep an eye on ping and speed over the next few days.", false)
             p.put("sw", b.software)
         }
         val boots = p.int("boots", -1)
         if (b.bootCount != null && b.bootCount != boots) {
-            if (boots >= 0) log("Antennen startet på nytt" en "Dish restarted", "Årsak: ${b.bootReason?.no ?: if (update) DishParser.UPDATE.no else "ikke oppgitt av antennen"}." en "Cause: ${b.bootReason?.en ?: if (update) DishParser.UPDATE.en else "not given by the dish"}.", !update)
+            if (boots >= 0) log("Antennen startet på nytt" en "Dish restarted", "Årsak: ${b.bootReason?.no ?: if (update) "trolig en programvareoppdatering" else "ikke oppgitt av antennen"}." en "Cause: ${b.bootReason?.en ?: if (update) "probably a software update" else "not given by the dish"}.", !update)
             p.put("boots", b.bootCount!!)
         }
-        for (n in b.alerts - a?.alerts.orEmpty().toSet()) {
+        // Huskes til neste gang appen åpnes, ellers ble de samme varslene skrevet på nytt hver gang.
+        val before = p.string("alerts").orEmpty().split(',').mapNotNull { k -> DishAlert.entries.firstOrNull { it.name == k } }
+        for (n in b.alerts - before.toSet()) {
             val (title, text) = n.explain(store.weatherNow())
             log(title, text, n.serious && title == n.names) // været er det ingen vits i å varsle om
         }
-        if (a != null) for (n in a.alerts - b.alerts.toSet()) log("Over: ${n.names.no.mid()}" en "Cleared: ${n.names.en.mid()}", "Antennen melder ikke lenger dette." en "The dish no longer reports this.", false)
-        b.blocked?.takeIf { it != a?.blocked }?.let { log("Starlink har sperret linja" en "Starlink has blocked the line", "Årsak: ${it.no}. Se abonnementet i Starlink-appen." en "Cause: ${it.en}. Check the subscription in the Starlink app.", true) }
+        for (n in before - b.alerts.toSet()) log(n.over, "Antennen melder ikke lenger dette." en "The dish no longer reports this.", false)
+        if (before.toSet() != b.alerts.toSet()) p.put("alerts", b.alerts.joinToString(",") { it.name })
+        val block = b.blocked?.no.orEmpty()
+        b.blocked?.takeIf { block != p.string("blocked") }?.let { log("Starlink har sperret linja" en "Starlink has blocked the line", "Årsak: ${it.no}. Se abonnementet i Starlink-appen." en "Cause: ${it.en}. Check the subscription in the Starlink app.", true) }
+        if (block != p.string("blocked").orEmpty()) p.put("blocked", block)
     }
 
     // ---------- vær ----------

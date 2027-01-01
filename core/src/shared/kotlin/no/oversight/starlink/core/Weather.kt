@@ -69,11 +69,13 @@ fun Summary.weatherNotes(kind: LineKind): List<String> {
 
 fun Summary.roughAt(t: Long): Rough? = Weather.hour(t).let { h -> weather.firstOrNull { it.t == h }?.rough }
 
+val WEAK_IN_WEATHER = "Svakere signal, trolig været" en "Weaker signal, probably the weather"
+
 /** Navn og forklaring til et varsel fra antennen. Svakt signal i nedbør er som regel bare været, og da er det ingenting å gjøre. */
 fun DishAlert.explain(now: Weather?): Pair<Words, Words> {
     if (this != DishAlert.LOW_SIGNAL || now == null || !now.sky.wet) return names to help
     val sky = now.sky.names
-    return ("Svakere signal, trolig været" en "Weaker signal, probably the weather") to
+    return WEAK_IN_WEATHER to
         ("Det er meldt ${sky.no.mid()} nå. Det kan gi lavere fart og korte brudd, og går som regel over av seg selv. Blir varselet stående i oppholdsvær, se etter snø på antennen." en
             "The forecast says ${sky.en.mid()} now. It can mean lower speed and short outages, and usually passes by itself. If the alert stays on in dry weather, look for snow on the dish.")
 }

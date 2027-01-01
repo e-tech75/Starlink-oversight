@@ -72,6 +72,8 @@ enum class DishAlert(val nr: Int, val names: Words, val help: Words, val serious
 
     val title get() = names.text
     val advice get() = help.text
+    /** Hendelsen når varselet er borte. */
+    val over get() = "Over: ${names.no.mid()}" en "Cleared: ${names.en.mid()}"
 }
 
 data class DishStatus(

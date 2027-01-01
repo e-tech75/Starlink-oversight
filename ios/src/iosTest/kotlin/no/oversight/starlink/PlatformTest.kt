@@ -1,5 +1,8 @@
 package no.oversight.starlink
 
+import kotlin.test.assertFalse
+import no.oversight.starlink.core.Words
+import no.oversight.starlink.core.DishAlert
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.Day
 import no.oversight.starlink.core.DemoDish
@@ -49,6 +52,15 @@ class PlatformTest {
         Lang.english = true
         assertEquals("29 Dec 22:35:18", Text.stamp(t, oslo))
         assertEquals("99.99%", Text.uptime(99.996f))
+    }
+
+    @Test fun hendelser() {
+        fun e(t: Long, w: Words) = Event(t, w, "" en "")
+        val wait = DishAlert.INSTALL_PENDING
+        val log = listOf(e(6, wait.names), e(5, wait.over), e(4, "Antennen startet på nytt" en "Dish restarted"), e(3, wait.names), e(2, wait.names), e(1, wait.names))
+        assertEquals(listOf(6L, 5L, 4L, 1L), log.withoutRepeats().map { it.t })
+        assertEquals(listOf(true, false, true), listOf(4L, 5L, 7L).map { log.waiting(wait, it) })
+        assertFalse(emptyList<Event>().waiting(wait, 9))
     }
 
     @Test fun database() {

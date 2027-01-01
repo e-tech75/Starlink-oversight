@@ -1,5 +1,7 @@
 package no.oversight.starlink
 
+import no.oversight.starlink.core.WEAK_IN_WEATHER
+import no.oversight.starlink.core.DishAlert
 import no.oversight.starlink.core.nowMs
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.Day
@@ -14,6 +16,22 @@ import no.oversight.starlink.core.Words
 import kotlin.math.abs
 
 data class Event(val t: Long, val title: Words, val text: Words)
+
+/** Uten varsler som bare er gjentatt. Et varsel tas med på nytt når det har vært borte i mellomtiden. Nyeste først, både inn og ut. */
+fun List<Event>.withoutRepeats(): List<Event> {
+    val on = HashSet<String>()
+    return asReversed().filter { e ->
+        val t = e.title.no
+        val alert = DishAlert.entries.firstOrNull { t == it.names.no || t == it.over.no } ?: DishAlert.LOW_SIGNAL.takeIf { t == WEAK_IN_WEATHER.no }
+        if (alert == null) true
+        else if (t == alert.over.no) { on -= alert.names.no; if (alert == DishAlert.LOW_SIGNAL) on -= WEAK_IN_WEATHER.no; true }
+        else on.add(t)
+    }.asReversed()
+}
+
+/** Om varselet sto på ved tidspunktet [at]. Listen har nyeste først. */
+fun List<Event>.waiting(a: DishAlert, at: Long) =
+    firstOrNull { it.t <= at && (it.title.no == a.names.no || it.title.no == a.over.no) }?.let { it.title.no == a.names.no && at - it.t < 14L * 86_400_000 } == true
 data class Usage(val day: Day, val down: Long, val up: Long)
 
 /** Én rad i et svar. Kolonnene telles fra null. */
