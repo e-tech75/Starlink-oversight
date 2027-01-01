@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
+import no.oversight.starlink.core.DishParser
 import no.oversight.starlink.core.explain
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.Day
@@ -48,6 +49,7 @@ import no.oversight.starlink.core.mid
 import no.oversight.starlink.core.nanos
 import no.oversight.starlink.core.nowMs
 import no.oversight.starlink.core.tr
+import kotlin.math.abs
 
 class Settings(val prefs: Prefs) {
     var demo: Boolean by bool("demo", false)
@@ -406,6 +408,7 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         if (h == null || demo) return
         withContext(single) {
             store.mergeDish(h.outages)
+            settings.prefs.long("updated", 0).takeIf { it > 0 }?.let(store::markUpdate)
             val since = settings.prefs.long("counter", -1)
             if (since >= 0) h.bytesSince(since).let { (d, u) -> store.addUsage(Day.of(nowMs()), d, u) }
             settings.prefs.put("counter", h.counter)
@@ -422,13 +425,17 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
         }
         val p = settings.prefs
         val sw = p.string("sw")
+        val booted = b.uptimeS?.let { nowMs() - it * 1000 }
+        // Har den startet bare én gang siden sist, og programvaren er ny, var det oppdateringen som ga omstarten.
+        val update = b.bootReason == DishParser.UPDATE || sw != null && b.software.isNotEmpty() && b.software != sw && b.bootCount == p.int("boots", -1) + 1
+        if (update && booted != null && abs(booted - p.long("updated", 0)) > 30_000) p.put("updated", booted)
         if (b.software.isNotEmpty() && b.software != sw) {
             if (sw != null) log("Ny programvare i antennen" en "New dish software", "Fra $sw til ${b.software}. Følg med på ping og fart de neste dagene." en "From $sw to ${b.software}. Keep an eye on ping and speed over the next few days.", false)
             p.put("sw", b.software)
         }
         val boots = p.int("boots", -1)
         if (b.bootCount != null && b.bootCount != boots) {
-            if (boots >= 0) log("Antennen startet på nytt" en "Dish restarted", "Årsak: ${b.bootReason?.no ?: "ikke oppgitt av antennen"}." en "Cause: ${b.bootReason?.en ?: "not given by the dish"}.", true)
+            if (boots >= 0) log("Antennen startet på nytt" en "Dish restarted", "Årsak: ${b.bootReason?.no ?: if (update) DishParser.UPDATE.no else "ikke oppgitt av antennen"}." en "Cause: ${b.bootReason?.en ?: if (update) DishParser.UPDATE.en else "not given by the dish"}.", !update)
             p.put("boots", b.bootCount!!)
         }
         for (n in b.alerts - a?.alerts.orEmpty().toSet()) {

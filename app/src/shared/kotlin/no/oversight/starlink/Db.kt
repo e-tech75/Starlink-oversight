@@ -4,6 +4,7 @@ import no.oversight.starlink.core.nowMs
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.Day
 import no.oversight.starlink.core.DishOutage
+import no.oversight.starlink.core.DishReason
 import no.oversight.starlink.core.Engine
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.Outage
@@ -69,7 +70,7 @@ class Db(private val sql: Sql) {
         if (list.isEmpty()) return
         sql.tx {
             val known = outages(list.minOf { it.startMs } - 60_000, Long.MAX_VALUE)
-            for (o in known) Engine.refine(o, list)?.let { sql.exec("UPDATE outage SET cause=?, detail=? WHERE id=?", it.cause.name, it.detail, o.id) }
+            for (o in known) if (!o.updated) Engine.refine(o, list)?.let { sql.exec("UPDATE outage SET cause=?, detail=? WHERE id=?", it.cause.name, it.detail, o.id) }
             for (d in list) {
                 val same = known.firstOrNull { it.fromDish && abs(it.start - d.startMs) <= 1500 }
                 if (same == null) add(Outage(d.startMs, d.endMs, d.reason.cause, d.reason.key, fromDish = true))
@@ -77,6 +78,10 @@ class Db(private val sql: Sql) {
             }
         }
     }
+
+    /** Merker bruddene rundt en omstart som skyldtes ny programvare. [boot] er da antennen startet. */
+    fun markUpdate(boot: Long) = outages(boot - 3 * 60_000, boot + 3 * 60_000).filter { it.cause == Cause.DISH && !it.updated }
+        .forEach { sql.exec("UPDATE outage SET detail=? WHERE id=?", DishReason.UPDATED.key, it.id) }
 
     fun add(e: Event) = sql.exec("INSERT INTO event(t,title,body) VALUES(?,?,?)", e.t, e.title.pack(), e.text.pack())
     fun events(limit: Int) = sql.query("SELECT t,title,body FROM event ORDER BY t DESC LIMIT $limit") { Event(it.long(0), Words.unpack(it.text(1)), Words.unpack(it.text(2))) }

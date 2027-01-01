@@ -18,6 +18,9 @@ data class Sample(
 
 data class Outage(val start: Long, val end: Long, val cause: Cause, val detail: String = "", val fromDish: Boolean = false, val id: Long = 0) {
     val durationMs get() = end - start
+    val updated get() = detail == DishReason.UPDATED.key
+    val title get() = if (updated) tr("Programvareoppdatering", "Software update") else cause.title
+    val advice get() = if (updated) tr("Antennen startet på nytt for å ta i bruk ny programvare. Det skjer som regel om natta, og du trenger ikke gjøre noe.", "The dish restarted to use new software. It usually happens at night, and you don't need to do anything.") else cause.advice
     fun overlaps(s: Long, e: Long, slackMs: Long = 6000) = start <= e + slackMs && s <= end + slackMs
 }
 

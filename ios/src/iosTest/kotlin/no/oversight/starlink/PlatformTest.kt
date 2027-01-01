@@ -78,6 +78,12 @@ class PlatformTest {
             DemoDish.seed(1_798_580_118_185L).let { seed(it.minutes, it.outages, it.speeds, it.weather) }
             assertTrue(Summary.of(0, Long.MAX_VALUE, minutes(0, Long.MAX_VALUE), outages(0, Long.MAX_VALUE), speeds(0, Long.MAX_VALUE)).enough)
             clear()
+            // Omstarten kl. 03: nedstenging og oppstart er samme oppdatering. Strømbruddet en time før er det ikke.
+            val t = 10_000_000L
+            val night = listOf(DishOutage(t - 3_600_000, 50_000, DishReason.BOOTING), DishOutage(t - 60_000, 44_000, DishReason.INHIBIT_RF), DishOutage(t + 5_000, 52_000, DishReason.BOOTING), DishOutage(t + 70_000, 9_000, DishReason.SKY_SEARCH))
+            mergeDish(night); markUpdate(t); mergeDish(night)
+            assertEquals(listOf(false, true, true, false), outages(0, 2 * t).map { it.updated })
+            clear()
             assertTrue(minutes(0, Long.MAX_VALUE).isEmpty())
         }
         sql.close()
