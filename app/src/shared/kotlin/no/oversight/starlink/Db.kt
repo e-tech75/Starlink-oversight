@@ -1,9 +1,12 @@
 package no.oversight.starlink
 
+import no.oversight.starlink.core.WEAK_IN_WEATHER
+import no.oversight.starlink.core.DishAlert
 import no.oversight.starlink.core.nowMs
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.Day
 import no.oversight.starlink.core.DishOutage
+import no.oversight.starlink.core.DishReason
 import no.oversight.starlink.core.Engine
 import no.oversight.starlink.core.Minute
 import no.oversight.starlink.core.Outage
@@ -13,6 +16,22 @@ import no.oversight.starlink.core.Words
 import kotlin.math.abs
 
 data class Event(val t: Long, val title: Words, val text: Words)
+
+/** Uten varsler som bare er gjentatt. Et varsel tas med på nytt når det har vært borte i mellomtiden. Nyeste først, både inn og ut. */
+fun List<Event>.withoutRepeats(): List<Event> {
+    val on = HashSet<String>()
+    return asReversed().filter { e ->
+        val t = e.title.no
+        val alert = DishAlert.entries.firstOrNull { t == it.names.no || t == it.over.no } ?: DishAlert.LOW_SIGNAL.takeIf { t == WEAK_IN_WEATHER.no }
+        if (alert == null) true
+        else if (t == alert.over.no) { on -= alert.names.no; if (alert == DishAlert.LOW_SIGNAL) on -= WEAK_IN_WEATHER.no; true }
+        else on.add(t)
+    }.asReversed()
+}
+
+/** Om varselet sto på ved tidspunktet [at]. Listen har nyeste først. */
+fun List<Event>.waiting(a: DishAlert, at: Long) =
+    firstOrNull { it.t <= at && (it.title.no == a.names.no || it.title.no == a.over.no) }?.let { it.title.no == a.names.no && at - it.t < 14L * 86_400_000 } == true
 data class Usage(val day: Day, val down: Long, val up: Long)
 
 /** Én rad i et svar. Kolonnene telles fra null. */
@@ -69,7 +88,7 @@ class Db(private val sql: Sql) {
         if (list.isEmpty()) return
         sql.tx {
             val known = outages(list.minOf { it.startMs } - 60_000, Long.MAX_VALUE)
-            for (o in known) Engine.refine(o, list)?.let { sql.exec("UPDATE outage SET cause=?, detail=? WHERE id=?", it.cause.name, it.detail, o.id) }
+            for (o in known) if (!o.updated) Engine.refine(o, list)?.let { sql.exec("UPDATE outage SET cause=?, detail=? WHERE id=?", it.cause.name, it.detail, o.id) }
             for (d in list) {
                 val same = known.firstOrNull { it.fromDish && abs(it.start - d.startMs) <= 1500 }
                 if (same == null) add(Outage(d.startMs, d.endMs, d.reason.cause, d.reason.key, fromDish = true))
@@ -77,6 +96,10 @@ class Db(private val sql: Sql) {
             }
         }
     }
+
+    /** Merker bruddene rundt en omstart som skyldtes ny programvare. [boot] er da antennen startet. */
+    fun markUpdate(boot: Long) = outages(boot - 3 * 60_000, boot + 3 * 60_000).filter { it.cause == Cause.DISH && !it.updated }
+        .forEach { sql.exec("UPDATE outage SET detail=? WHERE id=?", DishReason.UPDATED.key, it.id) }
 
     fun add(e: Event) = sql.exec("INSERT INTO event(t,title,body) VALUES(?,?,?)", e.t, e.title.pack(), e.text.pack())
     fun events(limit: Int) = sql.query("SELECT t,title,body FROM event ORDER BY t DESC LIMIT $limit") { Event(it.long(0), Words.unpack(it.text(1)), Words.unpack(it.text(2))) }

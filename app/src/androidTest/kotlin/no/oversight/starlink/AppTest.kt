@@ -33,6 +33,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.After
@@ -41,6 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import no.oversight.starlink.core.en
 import no.oversight.starlink.core.LineKind
 import no.oversight.starlink.core.Rough
 import no.oversight.starlink.core.Weather
@@ -320,6 +322,15 @@ class AppTest {
             assertEquals("Uten $gone", has.sorted(), Spot.lanes(has).flatten().sorted())
             assertEquals("Ett bilde uten $gone", has.sorted(), Spot.board(has).flatten().sorted())
         }
+    }
+
+    @Test fun h_hendelser() {
+        fun e(t: Long, w: no.oversight.starlink.core.Words) = Event(t, w, "" en "")
+        val wait = no.oversight.starlink.core.DishAlert.INSTALL_PENDING
+        val log = listOf(e(6, wait.names), e(5, wait.over), e(4, "Antennen startet på nytt" en "Dish restarted"), e(3, wait.names), e(2, wait.names), e(1, wait.names))
+        assertEquals(listOf(6L, 5L, 4L, 1L), log.withoutRepeats().map { it.t })
+        assertEquals(listOf(true, false, true), listOf(4L, 5L, 7L).map { log.waiting(wait, it) })
+        assertFalse(emptyList<Event>().waiting(wait, 9))
     }
 
     @Test fun i_vaeret() {

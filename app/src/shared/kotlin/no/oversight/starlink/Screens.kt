@@ -228,11 +228,13 @@ fun NowScreen(l: Live, m: Monitor, pad: PaddingValues) = BoxWithConstraints(Modi
         card(Spot.WAY, tr("Veien ut", "The way out")) {
             val down = l.mode == Mode.DOWN
             val d = l.dish
+            // iOS gir ikke apper signalstyrken. Der bedømmes Wi-Fi etter hvor raskt ruteren svarer, for det svaret går over Wi-Fi.
             val rssi = l.lan?.rssi ?: if (l.demo) -52 else null
             Path(
                 listOf(
                     if (l.lan?.wifi == false) Hop(Icons.Outlined.Cable, tr("Kabel", "Cable"), tr("tilkoblet", "connected"), Grade.GOOD)
-                    else Hop(Icons.Outlined.Wifi, "Wi-Fi", rssi?.let { "$it dBm" } ?: if (l.lan != null && !BACKGROUND) tr("tilkoblet", "connected") else tr("ikke målt", "no data"), Limits.high(rssi?.toFloat(), -65f, -75f)),
+                    else Hop(Icons.Outlined.Wifi, "Wi-Fi", rssi?.let { "$it dBm" } ?: if (l.lan != null && !BACKGROUND) tr("tilkoblet", "connected") else tr("ikke målt", "no data"),
+                        if (rssi == null && !BACKGROUND && l.lan != null) Limits.router(l.gwMs) else Limits.high(rssi?.toFloat(), -65f, -75f)),
                     Hop(
                         Icons.Outlined.Router, tr("Ruter", "Router"), if (!l.gwKnown) tr("ikke målt", "no data") else l.gwMs?.let { T.num(it, "ms") } ?: tr("svarer ikke", "no reply"),
                         if (!l.gwKnown) Grade.NONE else if (l.gwMs == null) Grade.BAD else Limits.router(l.gwMs),
@@ -358,7 +360,7 @@ fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
     var shortOnes by rememberSaveable { mutableStateOf(false) }
     val share = rememberShare()
     val all by dbState(m, l.rev, days to l.demo, emptyList<Outage>()) { nowMs().let { n -> it.outages(n - days * DAY, n) } }
-    val events by dbState(m, l.rev, l.demo, emptyList<Event>()) { it.events(30) }
+    val events by dbState(m, l.rev, l.demo, emptyList<Event>()) { it.events(200).withoutRepeats().take(30) }
     val app = all.filter { !it.fromDish }
     val merged = all.filter { d -> !d.fromDish || app.none { it.overlaps(d.start, d.end) } }
     val brief = merged.count { it.durationMs < 3000 }
@@ -373,18 +375,18 @@ fun OutageScreen(l: Live, m: Monitor, pad: PaddingValues) {
         }
         if (list.isEmpty()) card(null, full = true) { Note(tr("Ingen brudd i perioden.", "No outages in this period.")) }
         else card(tr("Hvor feilen lå", "Where the fault was"), full = true) {
-            val groups = list.groupBy { it.cause }.entries.sortedByDescending { e -> e.value.sumOf { it.durationMs } }
-            groups.forEach { (k, v) -> Fact(k.title, "${tr("${v.size} brudd", plural(v.size, "outage", "outages"))}, ${T.duration(v.sumOf { it.durationMs })}") }
-            Note(groups.first().key.advice)
+            val groups = list.groupBy { it.title }.entries.sortedByDescending { e -> e.value.sumOf { it.durationMs } }
+            groups.forEach { (k, v) -> Fact(k, "${tr("${v.size} brudd", plural(v.size, "outage", "outages"))}, ${T.duration(v.sumOf { it.durationMs })}") }
+            Note(groups.first().value.first().advice)
             Action(tr("Del bruddlogg til Excel", "Share outage log for Excel"), primary = false) { share(tr("starlink-brudd.csv", "starlink-outages.csv"), "text/csv", T.csv(list)) }
         }
         items(list, key = { it.id }) { o ->
             Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(16.dp)) {
                 Row {
-                    Text(o.cause.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Text(o.title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                     Text(T.duration(o.durationMs), fontWeight = FontWeight.SemiBold)
                 }
-                Note(T.stamp(o.start) + (if (o.detail.isEmpty()) "" else ", ${DishReason.show(o.detail)}") + if (o.fromDish) tr(". Fra antennens egen logg", ". From the dish's own log") else "")
+                Note(T.stamp(o.start) + (if (o.detail.isEmpty() || o.updated) "" else ", ${DishReason.show(o.detail)}") + if (o.fromDish) tr(". Fra antennens egen logg", ". From the dish's own log") else "")
             }
         }
         if (events.isNotEmpty()) card(tr("Hendelser på antennen", "Dish events"), full = true) {

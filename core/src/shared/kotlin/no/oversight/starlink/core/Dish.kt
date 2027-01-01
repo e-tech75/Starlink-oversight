@@ -35,7 +35,9 @@ enum class DishReason(val code: Int, private val words: Words, val cause: Cause)
     CABLE_TEST(10, "antennen tester kabelen" en "the dish is testing the cable", Cause.DISH),
     SLEEPING(11, "antennen sover" en "the dish is asleep", Cause.DISH),
     SKY_SEARCH(13, "antennen leter etter satellitter" en "the dish is searching for satellites", Cause.STARLINK_NET),
-    INHIBIT_RF(14, "senderen er slått av" en "the transmitter is off", Cause.DISH);
+    INHIBIT_RF(14, "senderen er slått av" en "the transmitter is off", Cause.DISH),
+    /** Ikke antennens egen kode. Settes av appen når omstarten var en programvareoppdatering. */
+    UPDATED(-1, "antennen oppdaterte seg" en "the dish updated itself", Cause.DISH);
 
     val text get() = words.text
     /** Det som lagres. Alltid det samme, uansett språk. */
@@ -70,6 +72,8 @@ enum class DishAlert(val nr: Int, val names: Words, val help: Words, val serious
 
     val title get() = names.text
     val advice get() = help.text
+    /** Hendelsen når varselet er borte. */
+    val over get() = "Over: ${names.no.mid()}" en "Cleared: ${names.en.mid()}"
 }
 
 data class DishStatus(
@@ -161,9 +165,10 @@ fun DishStatus.alignment(): Alignment? {
 object DishParser {
     private const val GPS_EPOCH = 315_964_800L
     private const val LEAP = 18L
+    val UPDATE = "programvareoppdatering" en "software update"
 
     private val bootReasons = mapOf(
-        2L to ("strømmen ble slått av og på" en "the power was cycled"), 3L to ("omstart bestilt fra appen eller Starlink" en "restart requested from the app or by Starlink"), 4L to ("programvareoppdatering" en "software update"),
+        2L to ("strømmen ble slått av og på" en "the power was cycled"), 3L to ("omstart bestilt fra appen eller Starlink" en "restart requested from the app or by Starlink"), 4L to UPDATE,
         5L to ("nye innstillinger" en "new settings"), 6L to ("antennen startet seg selv på nytt etter en feil" en "the dish restarted itself after a fault"), 9L to ("programvaren krasjet" en "the software crashed"),
         13L to ("programvaren hang seg" en "the software froze"), 14L to ("antennen startet seg selv på nytt etter en feil" en "the dish restarted itself after a fault"), 15L to ("antennen hang seg" en "the dish froze"),
     )

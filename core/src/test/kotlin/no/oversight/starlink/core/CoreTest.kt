@@ -206,6 +206,13 @@ class CoreTest {
         assertTrue("sludd" in DishAlert.LOW_SIGNAL.explain(Weather(0, 1f, 1f, 3f, "sleet")).second.no)
     }
 
+    @Test fun `en oppdatering omtales ikke som en feil på antennen`() {
+        val o = Outage(0, 52_000, Cause.DISH, DishReason.UPDATED.key)
+        assertTrue(o.updated && o.title == "Programvareoppdatering" && "kabel" !in o.advice)
+        assertEquals("Antennen", Outage(0, 52_000, Cause.DISH, DishReason.BOOTING.key).title)
+        assertEquals("antennen oppdaterte seg", DishReason.show(o.detail))
+    }
+
     private fun <T> english(f: () -> T): T { Lang.english = true; try { return f() } finally { Lang.english = false } }
 
     @Test fun `alt i kjernen finnes på engelsk`() {

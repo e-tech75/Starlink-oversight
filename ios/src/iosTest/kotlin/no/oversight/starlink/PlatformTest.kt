@@ -1,5 +1,8 @@
 package no.oversight.starlink
 
+import kotlin.test.assertFalse
+import no.oversight.starlink.core.Words
+import no.oversight.starlink.core.DishAlert
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.Day
 import no.oversight.starlink.core.DemoDish
@@ -51,6 +54,15 @@ class PlatformTest {
         assertEquals("99.99%", Text.uptime(99.996f))
     }
 
+    @Test fun hendelser() {
+        fun e(t: Long, w: Words) = Event(t, w, "" en "")
+        val wait = DishAlert.INSTALL_PENDING
+        val log = listOf(e(6, wait.names), e(5, wait.over), e(4, "Antennen startet på nytt" en "Dish restarted"), e(3, wait.names), e(2, wait.names), e(1, wait.names))
+        assertEquals(listOf(6L, 5L, 4L, 1L), log.withoutRepeats().map { it.t })
+        assertEquals(listOf(true, false, true), listOf(4L, 5L, 7L).map { log.waiting(wait, it) })
+        assertFalse(emptyList<Event>().waiting(wait, 9))
+    }
+
     @Test fun database() {
         val path = NSTemporaryDirectory() + "test.db"
         listOf("", "-wal", "-journal", "-shm").forEach { NSFileManager.defaultManager.removeItemAtPath(path + it, null) }
@@ -77,6 +89,12 @@ class PlatformTest {
             assertEquals(2, outages(0, 200_000).size)
             DemoDish.seed(1_798_580_118_185L).let { seed(it.minutes, it.outages, it.speeds, it.weather) }
             assertTrue(Summary.of(0, Long.MAX_VALUE, minutes(0, Long.MAX_VALUE), outages(0, Long.MAX_VALUE), speeds(0, Long.MAX_VALUE)).enough)
+            clear()
+            // Omstarten kl. 03: nedstenging og oppstart er samme oppdatering. Strømbruddet en time før er det ikke.
+            val t = 10_000_000L
+            val night = listOf(DishOutage(t - 3_600_000, 50_000, DishReason.BOOTING), DishOutage(t - 60_000, 44_000, DishReason.INHIBIT_RF), DishOutage(t + 5_000, 52_000, DishReason.BOOTING), DishOutage(t + 70_000, 9_000, DishReason.SKY_SEARCH))
+            mergeDish(night); markUpdate(t); mergeDish(night)
+            assertEquals(listOf(false, true, true, false), outages(0, 2 * t).map { it.updated })
             clear()
             assertTrue(minutes(0, Long.MAX_VALUE).isEmpty())
         }
