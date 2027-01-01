@@ -172,4 +172,26 @@ final class AppTests: XCTestCase {
             app.terminate()
         }
     }
+
+    /// Bildene til App Store, med demotall. Kjøres bare av workflowen «Butikkbilder».
+    func testButikkbilder() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["STORE"] != nil, "Bare for butikken")
+        let pages = [
+            ("no", "nb_NO", [("Nå", "Himmelen over antennen"), ("Antenne", "Sikt mot himmelen"), ("Brudd", "Hvor feilen lå"), ("Statistikk", "Oppsummert"), ("Logg", "Logger siden")]),
+            ("en", "en_US", [("Now", "The sky above the dish"), ("Dish", "View of the sky"), ("Outages", "Where the fault was"), ("Stats", "Summary"), ("Log", "Logging since")]),
+        ]
+        for (lang, region, names) in pages {
+            start("-lang", lang, "-look", "NIGHT", "-demo", "1", "-AppleLocale", region)
+            see(lang == "no" ? "Linja er" : "The line is", 60)
+            if pad { XCUIDevice.shared.orientation = .landscapeLeft; sleep(3) }
+            sleep(45) // grafen over ping akkurat nå må få noe å vise
+            for (i, (n, text)) in names.enumerated() {
+                open(n)
+                see(text, 60)
+                sleep(4)
+                shot("\(lang)-\(i + 1)")
+            }
+            app.terminate()
+        }
+    }
 }

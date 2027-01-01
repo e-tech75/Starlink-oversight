@@ -27,6 +27,8 @@ Krever Android 8 eller nyere. I daglig bruk med en ekte antenne. Hver versjon te
 Antennen blir bare lest. Målingene blir på enheten. Appen spør GitHub om ny versjon når den åpnes.
 Slår du på været, hentes omtrentlig posisjon én gang, rundes av til omtrent én kilometer og sendes til Meteorologisk institutt.
 
+Mer: [personvern](PERSONVERN.md) og [hjelp](SUPPORT.md).
+
 ## Slik måles det
 
 Alle målinger bindes til Wi-Fi eller kabel, så mobilnettet aldri skjuler et brudd. Ping er tiden det tar å åpne en

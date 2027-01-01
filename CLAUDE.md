@@ -19,6 +19,8 @@ ett offentlig repo for både kode og releases.
   Test og bygg går på Mac i workflowen «iOS».
 - TestFlight: jobben `testflight` i «iOS» startes for hånd på `main`. Secrets: `APPSTORE_KEY_P8`, `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID`
   og `APPLE_TEAM_ID`. Bare navnene skrives ned. Byggenummeret er `github.run_number`, så workflowen må ikke bytte navn eller fil.
+- `PERSONVERN.md` og `SUPPORT.md` er adressene App Store peker til. De må ikke flyttes, og må endres når appen kobler seg til noe nytt.
+- Skjermbilder til App Store: workflowen «Butikkbilder» startes for hånd. De ligger som base64 i jobbloggen.
 - Emulatortesten kjører på telefon og nettbrett. Skjermbildene ligger som base64 i jobbloggen.
 - Serienummer og posisjon leses bevisst ikke fra antennen. Været bruker omtrentlig posisjon fra enheten, avrundet til to desimaler,
   og bare når brukeren har slått det på. api.met.no krever egen User-Agent, og at `Expires` følges.
