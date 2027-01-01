@@ -11,6 +11,8 @@ xcrun simctl bootstatus "$udid" -b >/dev/null
 [ $# = 1 ] && { echo "$udid"; exit; }
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 xcrun simctl location "$udid" set 59.91,10.75
+# Apples Filer er treg første gang, og da mangler fila i lagringsvinduet.
+xcrun simctl launch "$udid" com.apple.DocumentsApp; sleep 10; xcrun simctl terminate "$udid" com.apple.DocumentsApp
 export TEST_RUNNER_SHOTS="$PWD/bilder/$size"; mkdir -p "$TEST_RUNNER_SHOTS"
 xcodebuild test -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destination "id=$udid" \
   -derivedDataPath build/xcode -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 360 -default-test-execution-time-allowance 360 2>&1 |

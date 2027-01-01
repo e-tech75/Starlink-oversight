@@ -104,12 +104,15 @@ final class AppTests: XCTestCase {
         see("Logger siden")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Tastaturet ligger over knappene")
         shot("logg-gaar")
+        // Kortet med fartstesten vokser når testen er ferdig, og knappene under flytter seg. Trykk først når det står stille.
+        _ = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@ OR label CONTAINS %@", "Målt [0-9].*", "Testen ble ikke fullført")).firstMatch.waitForExistence(timeout: 90)
         reach("Lagre på enheten")
         tap("Lagre på enheten")
-        if !find("linjerapport-fiberprove").waitForExistence(timeout: 20) {
+        for _ in 0..<3 where !find("linjerapport-fiberprove").waitForExistence(timeout: 20) {
             // Apples vindu viser av og til ikke filnavnet. Da lagres rapporten, og den må ligge i mappa når vinduet åpnes igjen.
             shot("lagre-uten-navn")
             tap("Save")
+            sleep(3)
             tap("Lagre på enheten")
         }
         see("linjerapport-fiberprove")
