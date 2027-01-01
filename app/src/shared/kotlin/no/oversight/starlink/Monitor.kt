@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
+import no.oversight.starlink.core.explain
 import no.oversight.starlink.core.Cause
 import no.oversight.starlink.core.Day
 import no.oversight.starlink.core.DemoDish
@@ -430,7 +431,10 @@ class Monitor(open: (String) -> Sql, val settings: Settings, private val watcher
             if (boots >= 0) log("Antennen startet på nytt" en "Dish restarted", "Årsak: ${b.bootReason?.no ?: "ikke oppgitt av antennen"}." en "Cause: ${b.bootReason?.en ?: "not given by the dish"}.", true)
             p.put("boots", b.bootCount!!)
         }
-        for (n in b.alerts - a?.alerts.orEmpty().toSet()) log(n.names, n.help, n.serious)
+        for (n in b.alerts - a?.alerts.orEmpty().toSet()) {
+            val (title, text) = n.explain(store.weatherNow())
+            log(title, text, n.serious && title == n.names) // været er det ingen vits i å varsle om
+        }
         if (a != null) for (n in a.alerts - b.alerts.toSet()) log("Over: ${n.names.no.mid()}" en "Cleared: ${n.names.en.mid()}", "Antennen melder ikke lenger dette." en "The dish no longer reports this.", false)
         b.blocked?.takeIf { it != a?.blocked }?.let { log("Starlink har sperret linja" en "Starlink has blocked the line", "Årsak: ${it.no}. Se abonnementet i Starlink-appen." en "Cause: ${it.en}. Check the subscription in the Starlink app.", true) }
     }

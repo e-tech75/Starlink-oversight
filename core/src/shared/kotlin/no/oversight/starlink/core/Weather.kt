@@ -31,10 +31,11 @@ data class Weather(val t: Long, val temp: Float?, val rain: Float?, val wind: Fl
     }
 }
 
-enum class Sky(private val words: Words) {
+enum class Sky(val names: Words) {
     CLEAR("Klarvær" en "Clear"), FAIR("Lettskyet" en "Mostly clear"), PARTLY("Delvis skyet" en "Partly cloudy"), CLOUDY("Skyet" en "Cloudy"), FOG("Tåke" en "Fog"),
     RAIN("Regn" en "Rain"), SLEET("Sludd" en "Sleet"), SNOW("Snø" en "Snow"), THUNDER("Torden" en "Thunder");
-    val label get() = words.text
+    val label get() = names.text
+    val wet get() = this == RAIN || this == SLEET || this == SNOW || this == THUNDER
 }
 
 enum class Rough(private val words: Words, private val help: Words) {
@@ -67,3 +68,12 @@ fun Summary.weatherNotes(kind: LineKind): List<String> {
 }
 
 fun Summary.roughAt(t: Long): Rough? = Weather.hour(t).let { h -> weather.firstOrNull { it.t == h }?.rough }
+
+/** Navn og forklaring til et varsel fra antennen. Svakt signal i nedbør er som regel bare været, og da er det ingenting å gjøre. */
+fun DishAlert.explain(now: Weather?): Pair<Words, Words> {
+    if (this != DishAlert.LOW_SIGNAL || now == null || !now.sky.wet) return names to help
+    val sky = now.sky.names
+    return ("Svakere signal, trolig været" en "Weaker signal, probably the weather") to
+        ("Det er meldt ${sky.no.mid()} nå. Det kan gi lavere fart og korte brudd, og går som regel over av seg selv. Blir varselet stående i oppholdsvær, se etter snø på antennen." en
+            "The forecast says ${sky.en.mid()} now. It can mean lower speed and short outages, and usually passes by itself. If the alert stays on in dry weather, look for snow on the dish.")
+}

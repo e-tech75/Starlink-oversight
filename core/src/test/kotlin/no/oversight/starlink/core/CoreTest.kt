@@ -196,6 +196,16 @@ class CoreTest {
         }
     }
 
+    @Test fun `svakt signal forklares med været bare når det er meldt nedbør`() {
+        fun title(a: DishAlert, symbol: String?) = a.explain(symbol?.let { Weather(0, 1f, 1f, 3f, it) }).first.no
+        assertEquals("Svakere signal, trolig været", title(DishAlert.LOW_SIGNAL, "lightsleet"))
+        assertEquals("Svakere signal, trolig været", title(DishAlert.LOW_SIGNAL, "snowshowers_night"))
+        assertEquals(DishAlert.LOW_SIGNAL.names.no, title(DishAlert.LOW_SIGNAL, "cloudy"))
+        assertEquals(DishAlert.LOW_SIGNAL.names.no, title(DishAlert.LOW_SIGNAL, null))
+        assertEquals(DishAlert.WATER_DISH.names.no, title(DishAlert.WATER_DISH, "rain"))
+        assertTrue("sludd" in DishAlert.LOW_SIGNAL.explain(Weather(0, 1f, 1f, 3f, "sleet")).second.no)
+    }
+
     private fun <T> english(f: () -> T): T { Lang.english = true; try { return f() } finally { Lang.english = false } }
 
     @Test fun `alt i kjernen finnes på engelsk`() {
