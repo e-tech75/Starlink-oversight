@@ -2,7 +2,7 @@
 
 *[English below](#help-and-contact)*
 
-Spørsmål eller feil? [Skriv til oss her](https://github.com/e-tech75/Starlink-oversight/issues/new). Saken er offentlig, så ikke ta med personlige opplysninger. Oppgi gjerne enhet og appversjon, som står under info-knappen.
+Spørsmål eller feil? Skriv til [etech0075@gmail.com](mailto:etech0075@gmail.com). Oppgi gjerne enhet og appversjon, som står under info-knappen.
 
 **Appen finner ikke antennen.** Koble enheten til Wi-Fi-et fra Starlink. På iPhone og iPad må appen ha tilgang til lokalt nettverk: Innstillinger, Personvern og sikkerhet, Lokalt nettverk.
 
@@ -20,7 +20,7 @@ Line Oversight er uavhengig av SpaceX. Starlink er et varemerke for SpaceX. [Per
 
 # Help and contact
 
-Questions or problems? [Write to us here](https://github.com/e-tech75/Starlink-oversight/issues/new). The thread is public, so leave out personal details. Please include your device and the app version, shown under the info button.
+Questions or problems? Write to [etech0075@gmail.com](mailto:etech0075@gmail.com). Please include your device and the app version, shown under the info button.
 
 **The app cannot find the dish.** Connect the device to the Starlink Wi-Fi. On iPhone and iPad the app needs local network access: Settings, Privacy & Security, Local Network.
 
