@@ -51,7 +51,12 @@ final class AppTests: XCTestCase {
             let e = find(text), keys = app.keyboards.firstMatch
             let bottom = keys.exists ? keys.frame.minY - 60 : app.frame.height - (pad ? 40 : 130)
             let above = e.exists && e.frame.minY < 130
-            if e.exists, !above, e.frame.maxY < bottom { sleep(1); return } // rullingen må stå stille før trykket
+            if e.exists, !above, e.frame.maxY < bottom {
+                // Et trykk mens siden ruller stopper bare rullingen. Vent til den har stått stille en stund.
+                var y = CGFloat.nan, still = 0
+                for _ in 0..<20 where still < 3 { usleep(500_000); let now = e.frame.minY; still = now == y ? still + 1 : 0; y = now }
+                return
+            }
             func at(_ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: y)) }
             above ? at(0.3).press(forDuration: 0.05, thenDragTo: at(0.5)) : at(0.55).press(forDuration: 0.05, thenDragTo: at(0.25))
         }
@@ -104,12 +109,15 @@ final class AppTests: XCTestCase {
         see("Logger siden")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Tastaturet ligger over knappene")
         shot("logg-gaar")
+        // Kortet med fartstesten vokser når testen er ferdig, og knappene under flytter seg. Trykk først når det står stille.
+        _ = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@ OR label CONTAINS %@", "Målt [0-9].*", "Testen ble ikke fullført")).firstMatch.waitForExistence(timeout: 90)
         reach("Lagre på enheten")
         tap("Lagre på enheten")
-        if !find("linjerapport-fiberprove").waitForExistence(timeout: 20) {
+        for _ in 0..<3 where !find("linjerapport-fiberprove").waitForExistence(timeout: 20) {
             // Apples vindu viser av og til ikke filnavnet. Da lagres rapporten, og den må ligge i mappa når vinduet åpnes igjen.
+            // Kommer vinduet ikke i det hele tatt, gikk ikke trykket inn.
             shot("lagre-uten-navn")
-            tap("Save")
+            if find("Save").exists { tap("Save"); sleep(3) } else { print("MERK: trykket på Lagre åpnet ikke vinduet") }
             tap("Lagre på enheten")
         }
         see("linjerapport-fiberprove")
@@ -127,20 +135,36 @@ final class AppTests: XCTestCase {
         reach("Test farten")
         tap("Test farten")
         let done = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", "Målt [0-9].*")).firstMatch
-        if !done.waitForExistence(timeout: 90) { shot("feil-fartstest"); XCTFail("Fartstesten ga ikke noe svar") }
+        if !done.waitForExistence(timeout: 60) {
+            // Fartstjeneren svarer ikke alltid. Da må appen si fra, og neste forsøk må gå.
+            shot("fartstest-avbrutt")
+            see("Testen ble ikke fullført")
+            tap("Test farten")
+            if !done.waitForExistence(timeout: 90) { shot("feil-fartstest"); XCTFail("Fartstesten ga ikke noe svar") }
+        }
         reach("Test farten")
         shot("fartstest")
     }
 
     func testAlleSkjermerPaaBeggeSpraak() {
+        // Tekster som synes uten å rulle, også på telefon.
+        let content = [
+            "Nå": "Himmelen over antennen", "Brudd": "Hvor feilen lå", "Antenne": "Sikt mot himmelen", "Statistikk": "Oppsummert", "Logg": "Logger siden", "Innstillinger": "Språk / Language",
+            "Now": "The sky above the dish", "Outages": "Where the fault was", "Dish": "View of the sky", "Stats": "Summary", "Log": "Logging since", "Settings": "Språk / Language",
+        ]
         for (lang, look, names) in [("no", "NIGHT", ["Nå", "Brudd", "Antenne", "Statistikk", "Logg", "Innstillinger"]), ("en", "DAY", ["Now", "Outages", "Dish", "Stats", "Log", "Settings"])] {
             start("-lang", lang, "-look", look, "-demo", "1")
             see(lang == "no" ? "Linja er" : "The line is", 60)
+            var last = ""
             for side in pad ? [UIDeviceOrientation.portrait, .landscapeLeft] : [.portrait] {
                 if pad { XCUIDevice.shared.orientation = side; sleep(3) }
                 for n in names {
                     open(n)
-                    if n == "Logg" || n == "Log" { see(lang == "no" ? "Lagre på enheten" : "Save to device", 60) } // tallene for tre døgn regnes ut først
+                    // Hver side må ha innhold, ikke bare overskrift og meny. Tallene for tre døgn på Logg regnes ut først.
+                    // Et trykk går av og til ikke inn i simulatoren. Da står forrige side der fortsatt. En tom side skal stoppe testen.
+                    if !find(content[n]!).waitForExistence(timeout: 60), last != n, !last.isEmpty, find(content[last]!).exists { open(n) }
+                    see(content[n]!, 60)
+                    last = n
                     sleep(3)
                     shot("\(lang)-\(n.replacingOccurrences(of: "å", with: "aa"))\(side == .portrait ? "" : "-liggende")")
                 }
