@@ -139,19 +139,24 @@ final class AppTests: XCTestCase {
     }
 
     func testAlleSkjermerPaaBeggeSpraak() {
+        // Tekster som synes uten å rulle, også på telefon.
         let content = [
-            "Nå": "Veien ut", "Brudd": "Hvor feilen lå", "Antenne": "Sikt mot himmelen", "Statistikk": "Oppsummert", "Logg": "Lagre på enheten", "Innstillinger": "Utseende",
-            "Now": "The way out", "Outages": "Where the fault was", "Dish": "View of the sky", "Stats": "Summary", "Log": "Save to device", "Settings": "Appearance",
+            "Nå": "Himmelen over antennen", "Brudd": "Hvor feilen lå", "Antenne": "Sikt mot himmelen", "Statistikk": "Oppsummert", "Logg": "Logger siden", "Innstillinger": "Språk / Language",
+            "Now": "The sky above the dish", "Outages": "Where the fault was", "Dish": "View of the sky", "Stats": "Summary", "Log": "Logging since", "Settings": "Språk / Language",
         ]
         for (lang, look, names) in [("no", "NIGHT", ["Nå", "Brudd", "Antenne", "Statistikk", "Logg", "Innstillinger"]), ("en", "DAY", ["Now", "Outages", "Dish", "Stats", "Log", "Settings"])] {
             start("-lang", lang, "-look", look, "-demo", "1")
             see(lang == "no" ? "Linja er" : "The line is", 60)
+            var last = ""
             for side in pad ? [UIDeviceOrientation.portrait, .landscapeLeft] : [.portrait] {
                 if pad { XCUIDevice.shared.orientation = side; sleep(3) }
                 for n in names {
                     open(n)
                     // Hver side må ha innhold, ikke bare overskrift og meny. Tallene for tre døgn på Logg regnes ut først.
+                    // Et trykk går av og til ikke inn i simulatoren. Da står forrige side der fortsatt. En tom side skal stoppe testen.
+                    if !find(content[n]!).waitForExistence(timeout: 60), last != n, !last.isEmpty, find(content[last]!).exists { open(n) }
                     see(content[n]!, 60)
+                    last = n
                     sleep(3)
                     shot("\(lang)-\(n.replacingOccurrences(of: "å", with: "aa"))\(side == .portrait ? "" : "-liggende")")
                 }
