@@ -127,12 +127,22 @@ final class AppTests: XCTestCase {
         reach("Test farten")
         tap("Test farten")
         let done = app.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES %@", "Målt [0-9].*")).firstMatch
-        if !done.waitForExistence(timeout: 90) { shot("feil-fartstest"); XCTFail("Fartstesten ga ikke noe svar") }
+        if !done.waitForExistence(timeout: 60) {
+            // Fartstjeneren svarer ikke alltid. Da må appen si fra, og neste forsøk må gå.
+            shot("fartstest-avbrutt")
+            see("Testen ble ikke fullført")
+            tap("Test farten")
+            if !done.waitForExistence(timeout: 90) { shot("feil-fartstest"); XCTFail("Fartstesten ga ikke noe svar") }
+        }
         reach("Test farten")
         shot("fartstest")
     }
 
     func testAlleSkjermerPaaBeggeSpraak() {
+        let content = [
+            "Nå": "Veien ut", "Brudd": "Hvor feilen lå", "Antenne": "Sikt mot himmelen", "Statistikk": "Oppsummert", "Logg": "Lagre på enheten", "Innstillinger": "Utseende",
+            "Now": "The way out", "Outages": "Where the fault was", "Dish": "View of the sky", "Stats": "Summary", "Log": "Save to device", "Settings": "Appearance",
+        ]
         for (lang, look, names) in [("no", "NIGHT", ["Nå", "Brudd", "Antenne", "Statistikk", "Logg", "Innstillinger"]), ("en", "DAY", ["Now", "Outages", "Dish", "Stats", "Log", "Settings"])] {
             start("-lang", lang, "-look", look, "-demo", "1")
             see(lang == "no" ? "Linja er" : "The line is", 60)
@@ -140,7 +150,8 @@ final class AppTests: XCTestCase {
                 if pad { XCUIDevice.shared.orientation = side; sleep(3) }
                 for n in names {
                     open(n)
-                    if n == "Logg" || n == "Log" { see(lang == "no" ? "Lagre på enheten" : "Save to device", 60) } // tallene for tre døgn regnes ut først
+                    // Hver side må ha innhold, ikke bare overskrift og meny. Tallene for tre døgn på Logg regnes ut først.
+                    see(content[n]!, 60)
                     sleep(3)
                     shot("\(lang)-\(n.replacingOccurrences(of: "å", with: "aa"))\(side == .portrait ? "" : "-liggende")")
                 }

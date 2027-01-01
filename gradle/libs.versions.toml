@@ -3,7 +3,7 @@ agp = "8.9.3"
 kotlin = "2.1.21"
 coroutines = "1.10.2"
 okhttp = "4.12.0"
-compose-ios = "1.8.2"
+compose-ios = "1.9.3"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
