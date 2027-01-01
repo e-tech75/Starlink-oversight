@@ -4,7 +4,7 @@ Gjelder appen Line Oversight for iPhone, iPad og Android, utgitt av e-tech75. Si
 
 *[English below](#privacy-policy-for-line-oversight)*
 
-**Kort fortalt:** Målingene blir på enheten din. Appen har ingen konto, ingen reklame, ingen sporing og ingen egen server. Vi mottar ingen data fra deg.
+**Kort fortalt:** Målingene blir på enheten din. Appen har ingen konto, ingen reklame, ingen sporing og ingen egen server. Vi mottar ingen data fra appen.
 
 ## Det som lagres på enheten
 
@@ -35,11 +35,11 @@ Du kan også trekke tilbake tillatelsen i innstillingene på enheten.
 
 ## Slik sletter du
 
-Velg **Innstillinger, Personvern, Slett alle målinger** i appen, eller avinstaller den. Vi har ingen kopi, og kan derfor verken utlevere, rette eller slette noe for deg.
+Velg **Innstillinger, Personvern, Slett alle målinger** i appen, eller avinstaller den. Vi har ingen kopi av målingene, og kan derfor verken utlevere, rette eller slette noe for deg.
 
 ## Endringer og kontakt
 
-Endres behandlingen, oppdateres denne siden før endringen tas i bruk. Spørsmål: se [hjelp og kontakt](SUPPORT.md).
+Endres behandlingen, oppdateres denne siden før endringen tas i bruk. Spørsmål: [etech0075@gmail.com](mailto:etech0075@gmail.com). Skriver du til oss, bruker vi e-posten din bare til å svare, og sletter den når saken er ferdig.
 Du kan klage til [Datatilsynet](https://www.datatilsynet.no/) eller tilsynet der du bor.
 
 ---
@@ -48,7 +48,7 @@ Du kan klage til [Datatilsynet](https://www.datatilsynet.no/) eller tilsynet der
 
 Applies to the Line Oversight app for iPhone, iPad and Android, published by e-tech75. Last changed 1 January 2027.
 
-**In short:** Your measurements stay on your device. The app has no account, no ads, no tracking and no server of its own. We receive no data from you.
+**In short:** Your measurements stay on your device. The app has no account, no ads, no tracking and no server of its own. We receive no data from the app.
 
 ## What is stored on the device
 
@@ -79,9 +79,9 @@ You can also withdraw the permission in your device settings.
 
 ## How to delete
 
-Choose **Settings, Privacy, Delete all measurements** in the app, or uninstall it. We hold no copy, so there is nothing for us to hand over, correct or delete.
+Choose **Settings, Privacy, Delete all measurements** in the app, or uninstall it. We hold no copy of your measurements, so there is nothing for us to hand over, correct or delete.
 
 ## Changes and contact
 
-If this changes, this page is updated before the change takes effect. Questions: see [help and contact](SUPPORT.md).
+If this changes, this page is updated before the change takes effect. Questions: [etech0075@gmail.com](mailto:etech0075@gmail.com). If you write to us, we use your email only to reply, and delete it when the matter is closed.
 You can complain to the [Norwegian Data Protection Authority](https://www.datatilsynet.no/en/) or the authority where you live.
