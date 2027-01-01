@@ -1,0 +1,42 @@
+name: Butikkbilder
+# Skjermbilder til App Store i Apples størrelser. Startes for hånd, eller når denne fila endres på en egen branch.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/butikkbilder.yml']
+permissions:
+  contents: read
+jobs:
+  bilder:
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { size: telefon, device: "iPhone 17 Pro Max" }
+          - { size: nettbrett, device: "iPad Pro 13-inch (M5)" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with: { gradle-version: "8.14.3" }
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.konan
+          key: konan-${{ hashFiles('gradle/libs.versions.toml') }}
+      - name: Ta bildene
+        run: |
+          set -o pipefail
+          udid=$(.github/scripts/simulator.sh "${{ matrix.device }}") || { xcrun simctl list devices available; exit 1; }
+          xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          export TEST_RUNNER_STORE=1 TEST_RUNNER_SHOTS="$PWD/bilder"; mkdir -p bilder
+          xcodebuild test -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destination "id=$udid" -derivedDataPath build/xcode \
+            -only-testing:UITests/AppTests/testButikkbilder -parallel-testing-enabled NO 2>&1 | grep -E "error:|^e: |Test Case|TEST (SUCC|FAIL)|BUILD" | cut -c1-3000
+          for f in bilder/*.png; do
+            sips -g pixelWidth -g pixelHeight "$f" | tail -2
+            sips -s format jpeg -s formatOptions 92 "$f" --out "$f.jpg" >/dev/null
+            echo "::group::Skjermbilde $(basename "$f" .png)"; base64 -i "$f.jpg" | tr -d '\n'; echo; echo "::endgroup::"
+          done
