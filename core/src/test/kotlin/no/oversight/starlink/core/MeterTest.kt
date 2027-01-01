@@ -25,4 +25,25 @@ class MeterTest {
     }
 
     @Test fun ingenDataErEnFeil() { assertFailsWith<IOException> { measureSpeed(1.0, 0.2, {}) { _, _ -> Thread.sleep(50) } } }
+
+    /** En tjener som bare godtar små filer, slik en VPN-adresse kan oppleve det. */
+    @Test fun avvisteStoreFilerGirMindreFiler() {
+        val no = AtomicInteger()
+        val asked = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+        val v = measureSpeed(5.0, 2.0, {}) { b, _ ->
+            val size = speedBytes(false, no.get())
+            asked += size
+            if (size > 10_000_000) { no.incrementAndGet(); throw IOException(speedRefusal(403)) }
+            part(b)
+        }
+        assertTrue(v > 0)
+        assertEquals(50_000_000, asked.first())
+        assertEquals(10_000_000, asked.last())
+    }
+
+    @Test fun avslagForklares() {
+        assertTrue("VPN" in speedRefusal(403))
+        assertTrue("minutter" in speedRefusal(429) || "minutes" in speedRefusal(429))
+        assertTrue("503" in speedRefusal(503))
+    }
 }

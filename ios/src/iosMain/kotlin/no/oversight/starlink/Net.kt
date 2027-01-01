@@ -17,6 +17,8 @@ import no.oversight.starlink.core.IOException
 import no.oversight.starlink.core.Pipe
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.nanos
+import no.oversight.starlink.core.speedBytes
+import no.oversight.starlink.core.speedRefusal
 import no.oversight.starlink.core.tr
 import platform.Foundation.NSData
 import platform.Foundation.NSError
@@ -236,10 +238,14 @@ class SpeedTest(@Suppress("UNUSED_PARAMETER") net: Net) {
             var last = 0f
             // Fartstjeneren avviser av og til enkelte forespørsler. De startes igjen her, mens resten måler videre.
             var again = 0
+            var pause = 0L
+            var resumeAt = 0L
             while (nanos() < load.until && load.failed < 16) {
                 usleep(250_000u)
-                while (again < load.failed) { again++; load.next(s) }
                 val t = nanos()
+                if (again == load.failed) resumeAt = 0L
+                else if (resumeAt == 0L) { pause = if (load.bytes > 0) 400_000_000L else pause + 400_000_000L; resumeAt = t + pause }
+                else if (t >= resumeAt) { resumeAt = 0L; while (again < load.failed) { again++; load.next(s) } }
                 if (warmAt == start && t - start > 2_000_000_000L) { warmAt = t; warm = load.bytes } // oppstarten telles ikke
                 last = (load.bytes - warm) * 8f / ((t - warmAt) / 1e9f) / 1e6f
                 if (t > warmAt) progress(name, last)
@@ -257,22 +263,28 @@ class SpeedTest(@Suppress("UNUSED_PARAMETER") net: Net) {
         @Volatile var bytes = 0L
         @Volatile var error: String? = null
         @Volatile var failed = 0
+        @Volatile private var refused = 0
 
         fun next(s: NSURLSession) {
-            val req = NSMutableURLRequest(NSURL(string = if (up) "$BASE/__up" else "$BASE/__down?bytes=50000000"))
+            val req = NSMutableURLRequest(NSURL(string = if (up) "$BASE/__up" else "$BASE/__down?bytes=${speedBytes(false, refused)}"))
             if (up) req.setHTTPMethod("POST")
-            (if (up) s.uploadTaskWithRequest(req, NSMutableData.dataWithLength(10_000_000u)!!) else s.dataTaskWithRequest(req)).resume()
+            (if (up) s.uploadTaskWithRequest(req, NSMutableData.dataWithLength(speedBytes(true, refused).convert())!!) else s.dataTaskWithRequest(req)).resume()
         }
 
-        override fun URLSession(session: NSURLSession, dataTask: NSURLSessionDataTask, didReceiveData: NSData) { if (!up) bytes += didReceiveData.length.toLong() }
+        override fun URLSession(session: NSURLSession, dataTask: NSURLSessionDataTask, didReceiveData: NSData) {
+            // Teksten i et avslag er ikke en måling.
+            val ok = (dataTask.response as? NSHTTPURLResponse)?.statusCode?.toInt() in 200..299
+            if (!up && ok) bytes += didReceiveData.length.toLong()
+        }
 
         override fun URLSession(session: NSURLSession, task: NSURLSessionTask, didSendBodyData: Long, totalBytesSent: Long, totalBytesExpectedToSend: Long) { bytes += didSendBodyData }
 
         override fun URLSession(session: NSURLSession, task: NSURLSessionTask, didCompleteWithError: NSError?) {
             if (nanos() >= until) return
-            val code = (task.response as? NSHTTPURLResponse)?.statusCode ?: 0
+            val code = (task.response as? NSHTTPURLResponse)?.statusCode?.toInt() ?: 0
             if (didCompleteWithError == null && code in 200..299) return next(session)
-            error = didCompleteWithError?.localizedDescription ?: tr("fartstjeneren svarte $code", "the speed server replied $code")
+            error = didCompleteWithError?.localizedDescription ?: speedRefusal(code)
+            if (code == 403) refused++
             failed++
         }
     }

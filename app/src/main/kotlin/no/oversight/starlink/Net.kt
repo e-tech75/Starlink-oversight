@@ -12,12 +12,15 @@ import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import no.oversight.starlink.core.Speed
 import no.oversight.starlink.core.measureSpeed
+import no.oversight.starlink.core.speedBytes
+import no.oversight.starlink.core.speedRefusal
 import no.oversight.starlink.core.tr
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.Response
 import okio.BufferedSink
 import java.io.IOException
 import java.net.ConnectException
@@ -25,6 +28,7 @@ import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 class LanWatcher(context: Context) {
@@ -102,9 +106,11 @@ class SpeedTest(net: Network) {
 
     fun run(now: Long, ping: Float?, progress: (String, Float) -> Unit): Speed {
         try {
+            val noDown = AtomicInteger()
+            val noUp = AtomicInteger()
             val down = measure(tr("Laster ned", "Downloading"), progress) { bytes, until ->
-                http.newCall(Request.Builder().url("$BASE/__down?bytes=50000000").build()).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException(tr("fartstjeneren svarte ${r.code}", "the speed server replied ${r.code}"))
+                http.newCall(Request.Builder().url("$BASE/__down?bytes=${speedBytes(false, noDown.get())}").build()).execute().use { r ->
+                    check(r, noDown)
                     val buf = ByteArray(64 * 1024)
                     val src = r.body!!.byteStream()
                     while (System.nanoTime() < until) {
@@ -115,12 +121,13 @@ class SpeedTest(net: Network) {
                 }
             }
             val up = measure(tr("Laster opp", "Uploading"), progress) { bytes, until ->
+                val size = speedBytes(true, noUp.get())
                 val body = object : RequestBody() {
                     override fun contentType() = "application/octet-stream".toMediaType()
                     override fun writeTo(sink: BufferedSink) {
                         val buf = ByteArray(16 * 1024)
                         var sent = 0
-                        while (sent < 10_000_000 && System.nanoTime() < until) {
+                        while (sent < size && System.nanoTime() < until) {
                             sink.write(buf); sink.flush()
                             sent += buf.size
                             bytes.addAndGet(buf.size.toLong())
@@ -128,7 +135,7 @@ class SpeedTest(net: Network) {
                     }
                 }
                 http.newCall(Request.Builder().url("$BASE/__up").post(body).build()).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException(tr("fartstjeneren svarte ${r.code}", "the speed server replied ${r.code}"))
+                    check(r, noUp)
                 }
             }
             return Speed(now, down, up, ping)
@@ -137,6 +144,11 @@ class SpeedTest(net: Network) {
             http.dispatcher.executorService.shutdown()
             http.connectionPool.evictAll()
         }
+    }
+
+    private fun check(r: Response, refused: AtomicInteger) {
+        if (r.code == 403) refused.incrementAndGet()
+        if (!r.isSuccessful) throw IOException(speedRefusal(r.code))
     }
 
     private fun measure(name: String, progress: (String, Float) -> Unit, work: (AtomicLong, Long) -> Unit) =
