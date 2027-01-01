@@ -65,4 +65,6 @@ echo "::group::Skjermbilde uten-antenne"; base64 -w0 uten.jpg; echo; echo "::end
 grep -q "Dish not found" ui.xml || { echo "Appen sa ikke fra at antennen mangler"; exit 1; }
 for i in 1 2 3; do adb shell svc wifi disable; sleep 4; lever "Wi-Fi av"; adb shell svc wifi enable; sleep 7; lever "Wi-Fi på"; done
 echo "Uten antenne og med ustabilt Wi-Fi: ok"
-grep -q "^OK (11 tests)" resultat.txt
+# Alle testene må ha kjørt, ikke bare de som rakk det før en krasj.
+n=$(grep -c "@Test" app/src/androidTest/kotlin/no/oversight/starlink/AppTest.kt)
+grep -q "^OK ($n tests)" resultat.txt || { echo "Ikke alle de $n testene besto"; exit 1; }
