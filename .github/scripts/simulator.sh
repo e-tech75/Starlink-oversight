@@ -18,7 +18,7 @@ xcodebuild test -project ios/xcode/Oversight.xcodeproj -scheme Oversight -destin
   -derivedDataPath build/xcode -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 360 -default-test-execution-time-allowance 360 2>&1 |
   tee xcode.log | grep --line-buffered -E "Test Case .*(started|passed|failed)|exceeded|BUILD|TEST BUILD"
 code=${PIPESTATUS[0]}
-grep -E "error:|Test Case .*(passed|failed)|^e: |BUILD|TEST (SUCC|FAIL)|warning: .*Oversight" xcode.log | awk '!x[$0]++' | cut -c1-7000 | head -80
+grep -E "error:|Test Case .*(passed|failed)|^e: |BUILD|TEST (SUCC|FAIL)|MERK|warning: .*Oversight" xcode.log | awk '!x[$0]++' | cut -c1-7000 | head -80
 [ $code = 0 ] || { tail -40 xcode.log | cut -c1-1000; xcrun simctl spawn "$udid" log show --last 15m --predicate 'process == "Oversight" AND messageType >= 16' 2>/dev/null | tail -30 | cut -c1-600; }
 for f in "$TEST_RUNNER_SHOTS"/*.png; do
   [ -e "$f" ] || continue

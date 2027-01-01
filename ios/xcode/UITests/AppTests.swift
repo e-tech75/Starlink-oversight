@@ -51,7 +51,12 @@ final class AppTests: XCTestCase {
             let e = find(text), keys = app.keyboards.firstMatch
             let bottom = keys.exists ? keys.frame.minY - 60 : app.frame.height - (pad ? 40 : 130)
             let above = e.exists && e.frame.minY < 130
-            if e.exists, !above, e.frame.maxY < bottom { sleep(1); return } // rullingen må stå stille før trykket
+            if e.exists, !above, e.frame.maxY < bottom {
+                // Et trykk mens siden ruller stopper bare rullingen. Vent til den har stått stille en stund.
+                var y = CGFloat.nan, still = 0
+                for _ in 0..<20 where still < 3 { usleep(500_000); let now = e.frame.minY; still = now == y ? still + 1 : 0; y = now }
+                return
+            }
             func at(_ y: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: y)) }
             above ? at(0.3).press(forDuration: 0.05, thenDragTo: at(0.5)) : at(0.55).press(forDuration: 0.05, thenDragTo: at(0.25))
         }
@@ -110,9 +115,9 @@ final class AppTests: XCTestCase {
         tap("Lagre på enheten")
         for _ in 0..<3 where !find("linjerapport-fiberprove").waitForExistence(timeout: 20) {
             // Apples vindu viser av og til ikke filnavnet. Da lagres rapporten, og den må ligge i mappa når vinduet åpnes igjen.
+            // Kommer vinduet ikke i det hele tatt, gikk ikke trykket inn.
             shot("lagre-uten-navn")
-            tap("Save")
-            sleep(3)
+            if find("Save").exists { tap("Save"); sleep(3) } else { print("MERK: trykket på Lagre åpnet ikke vinduet") }
             tap("Lagre på enheten")
         }
         see("linjerapport-fiberprove")
